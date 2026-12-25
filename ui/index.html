@@ -1,0 +1,546 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>光线追踪与空间加速结构工作台</title>
+<style>
+:root{
+  --bg:#0b1726;--panel:#112236;--panel-2:#162d47;--line:#264463;
+  --text:#eaf5ff;--muted:#90adc4;--accent:#5ce1e6;--accent-2:#ffb86b;
+  --ok:#3dd68c;--bad:#ff6b6b;--radius:10px;
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Microsoft YaHei","PingFang SC",system-ui,sans-serif;height:100vh;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;background:#08121e;border-bottom:1px solid var(--line);flex-shrink:0}
+.brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
+.brand .dot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#4f8dff);box-shadow:0 0 10px var(--accent)}
+.tabs{display:flex;gap:8px}
+.tab{border:1px solid var(--line);background:transparent;color:var(--muted);padding:6px 14px;border-radius:8px;cursor:pointer;font:inherit;transition:.15s}
+.tab:hover{color:var(--text);border-color:#446b94}
+.tab.active{background:var(--accent);color:#06202e;border-color:var(--accent);font-weight:600}
+.status-badge{font-size:12px;color:var(--muted);padding:4px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
+
+#workspace{flex:1;display:grid;grid-template-columns:280px 1fr 310px;min-height:0}
+#workspace.hidden,#previewPane.hidden{display:none}
+#previewPane{flex:1;display:flex;flex-direction:column;min-height:0}
+#previewPane iframe{flex:1;width:100%;border:0;background:#10263c}
+
+.sidebar{background:var(--panel);border-right:1px solid var(--line);padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
+.sidebar.right{border-right:0;border-left:1px solid var(--line)}
+.section-title{font-size:12px;letter-spacing:.08em;color:var(--accent);text-transform:uppercase;font-weight:700;margin:2px 0 6px}
+.field{display:flex;flex-direction:column;gap:4px}
+.field label{display:flex;justify-content:space-between;font-size:13px;color:#cde0ef}
+.field label span.val{color:var(--accent);font-variant-numeric:tabular-nums;font-weight:600}
+select,input[type=number]{width:100%;padding:7px 9px;background:var(--panel-2);border:1px solid var(--line);color:var(--text);border-radius:7px;font:inherit;outline:none}
+select:focus,input[type=number]:focus{border-color:var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent);cursor:pointer}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.divider{height:1px;background:var(--line);margin:4px 0}
+.btn-group{display:flex;flex-direction:column;gap:8px;margin-top:4px}
+button.primary,button.secondary,button.ghost{
+  font:inherit;font-weight:600;padding:9px 12px;border-radius:8px;cursor:pointer;border:1px solid transparent;transition:.15s
+}
+button.primary{background:linear-gradient(135deg,#42d9e0,#3b8dff);color:#051926}
+button.primary:hover{filter:brightness(1.08)}
+button.secondary{background:#1b3554;color:var(--accent-2);border-color:#446489}
+button.secondary:hover{background:#23446b}
+button.ghost{background:transparent;color:var(--muted);border-color:var(--line);font-weight:400;padding:6px 10px;font-size:12px}
+button.ghost:hover{color:var(--text);border-color:#4d7399}
+button:disabled{opacity:.5;cursor:not-allowed}
+
+.viewport{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:16px;position:relative;background:radial-gradient(circle at center,#142840,#091422);overflow:auto;min-height:0}
+.canvas-wrap{position:relative;display:inline-flex;align-items:center;justify-content:center;max-width:100%;max-height:calc(100vh - 180px);border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;box-shadow:0 16px 42px rgba(0,0,0,.45);background:#07111d}
+#renderImg{display:block;max-width:100%;max-height:calc(100vh - 190px);cursor:crosshair;image-rendering:auto}
+#crosshair{position:absolute;width:18px;height:18px;border:2px solid #fff;border-radius:50%;transform:translate(-50%,-50%);pointer-events:none;box-shadow:0 0 0 1px #000,0 0 10px var(--accent);display:none}
+.overlay-msg{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(7,16,28,.72);color:var(--accent);font-size:15px;font-weight:600;backdrop-filter:blur(2px)}
+.overlay-msg.show{display:flex}
+
+.legend{display:none;align-items:center;gap:10px;margin-top:10px;font-size:12px;color:var(--muted)}
+.legend.show{display:flex}
+.legend-bar{width:190px;height:10px;border-radius:999px;background:linear-gradient(90deg,#0d1f6b,#129ecc,#40d159,#facc1f,#f02e1f);border:1px solid var(--line)}
+.hint{margin-top:8px;font-size:12px;color:var(--muted)}
+.error-banner{display:none;margin-top:8px;padding:8px 12px;background:rgba(255,107,107,.14);border:1px solid rgba(255,107,107,.45);color:#ffd2d2;border-radius:8px;font-size:12px;max-width:680px}
+.error-banner.show{display:block}
+
+.card{background:var(--panel-2);border:1px solid var(--line);border-radius:var(--radius);padding:11px 12px}
+.kpi-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.kpi{background:rgba(9,20,34,.55);border:1px solid rgba(38,68,99,.7);border-radius:8px;padding:8px 9px}
+.kpi .k{font-size:11px;color:var(--muted)}
+.kpi .v{font-size:16px;font-weight:700;color:var(--text);font-variant-numeric:tabular-nums;margin-top:2px}
+.kpi .v.accent{color:var(--accent)}
+.kpi .v.warn{color:var(--accent-2)}
+
+.stat-row{display:flex;justify-content:space-between;font-size:12px;padding:3px 0;border-bottom:1px dashed rgba(38,68,99,.5)}
+.stat-row:last-child{border-bottom:0}
+.stat-row .name{color:var(--muted)}
+.stat-row .num{font-variant-numeric:tabular-nums;font-weight:600}
+
+.bar-group{margin-top:8px}
+.bar-label{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px;color:#cde0ef}
+.bar-track{height:10px;background:#0a1524;border-radius:999px;overflow:hidden;border:1px solid #203953}
+.bar-fill{height:100%;border-radius:999px;transition:width .35s ease}
+.bar-fill.brute{background:linear-gradient(90deg,#f56f5c,#ffb86b)}
+.bar-fill.bvh{background:linear-gradient(90deg,#30d5c8,#57a6ff)}
+.pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:700}
+.pill.ok{background:rgba(61,214,140,.16);color:var(--ok);border:1px solid rgba(61,214,140,.45)}
+.pill.bad{background:rgba(255,107,107,.16);color:var(--bad);border:1px solid rgba(255,107,107,.45)}
+.pill.speed{background:rgba(92,225,230,.15);color:var(--accent);border:1px solid rgba(92,225,230,.45)}
+
+.bounce-list{margin:6px 0 0;padding-left:16px;font-size:12px;color:#c9dfef;max-height:140px;overflow-y:auto}
+.bounce-list li{margin-bottom:3px}
+.compare-thumbs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.compare-thumbs img{width:100%;border-radius:6px;border:1px solid var(--line);cursor:pointer}
+.compare-thumbs small{display:block;text-align:center;color:var(--muted);font-size:11px;margin-top:2px}
+.note{font-size:11px;color:var(--muted);line-height:1.45}
+
+@media(max-width:1100px){
+  body{overflow:auto;height:auto;min-height:100vh}
+  #workspace{grid-template-columns:1fr}
+  .sidebar,.sidebar.right{border:0;border-bottom:1px solid var(--line)}
+}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="dot"></span>实时光线追踪与空间加速结构工作台</div>
+  <div class="tabs">
+    <button class="tab active" id="tabRender">光线追踪与加速对比</button>
+    <button class="tab" id="tabPreview">BVH 3D 包围盒观察器（成员 B）</button>
+  </div>
+  <div class="status-badge" id="engineStatus">检测引擎中...</div>
+</header>
+
+<div id="workspace">
+  <!-- 左侧参数栏 -->
+  <aside class="sidebar">
+    <div>
+      <div class="section-title">核心参数</div>
+      <div class="field">
+        <label>加速结构</label>
+        <select id="accel">
+          <option value="bvh">BVH 层次包围盒（成员 B）</option>
+          <option value="brute">BruteForce 暴力遍历（基准）</option>
+          <option value="kdtree" disabled>KD-Tree 空间划分（待成员 C 接入）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="field">
+      <label>渲染场景</label>
+      <select id="scene">
+        <option value="showcase">光追展厅（金属 / 玻璃 / 阴影 / 晶体）</option>
+        <option value="clustered">聚集分布 Clustered（成员 B）</option>
+        <option value="uniform">均匀随机 Uniform（成员 B）</option>
+        <option value="grid">规则网格 Grid（成员 B）</option>
+        <option value="overlapping">高度重叠 Overlapping（成员 B）</option>
+      </select>
+    </div>
+
+    <div class="field" id="countField" style="display:none">
+      <label>物体数量 N <span class="val" id="countVal">512</span></label>
+      <input type="range" id="count" min="32" max="5000" step="32" value="512">
+    </div>
+
+    <div class="field">
+      <label>渲染模式</label>
+      <select id="mode">
+        <option value="shaded">真实光影（Whitted 光追）</option>
+        <option value="heatmap_nodes">热力图：节点访问次数（nodeVisits）</option>
+        <option value="heatmap_tests">热力图：求交测试总数（box + prim）</option>
+        <option value="normal">法线可视化（Normal）</option>
+      </select>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">画质与线程</div>
+    <div class="row2">
+      <div class="field">
+        <label>分辨率</label>
+        <select id="res">
+          <option value="400x300">400 × 300</option>
+          <option value="640x480" selected>640 × 480</option>
+          <option value="800x600">800 × 600</option>
+          <option value="960x540">960 × 540</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>抗锯齿 SPP</label>
+        <select id="spp">
+          <option value="1" selected>1×（快速）</option>
+          <option value="4">4×（平滑）</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row2">
+      <div class="field">
+        <label>反射深度</label>
+        <select id="depth">
+          <option value="1">1 层</option>
+          <option value="2">2 层</option>
+          <option value="4" selected>4 层</option>
+          <option value="6">6 层</option>
+        </select>
+      </div>
+      <div class="field">
+        <label>CPU 线程</label>
+        <select id="threads">
+          <option value="0" selected>自动多线程</option>
+          <option value="1">单线程 (1)</option>
+          <option value="4">4 线程</option>
+          <option value="8">8 线程</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="divider"></div>
+    <div class="section-title">相机视角</div>
+    <div class="field">
+      <label>水平旋转 Yaw <span class="val" id="yawVal">18°</span></label>
+      <input type="range" id="yaw" min="-180" max="180" step="1" value="18">
+    </div>
+    <div class="field">
+      <label>俯仰角 Pitch <span class="val" id="pitchVal">16°</span></label>
+      <input type="range" id="pitch" min="-60" max="75" step="1" value="16">
+    </div>
+    <div class="field">
+      <label>缩放 Zoom <span class="val" id="zoomVal">1.0×</span></label>
+      <input type="range" id="zoom" min="0.5" max="3.0" step="0.05" value="1.0">
+    </div>
+    <button class="ghost" id="btnResetCam">重置默认视角</button>
+
+    <div class="btn-group">
+      <button class="primary" id="btnRender">立即渲染</button>
+      <button class="secondary" id="btnCompare">一键对比（暴力 vs BVH）</button>
+    </div>
+    <div class="note">提示：点击画面任意像素，可在右侧查看该像素光线的加速结构遍历开销与反射/折射反弹链。</div>
+  </aside>
+
+  <!-- 中央画布 -->
+  <main class="viewport">
+    <div class="canvas-wrap">
+      <img id="renderImg" alt="渲染结果">
+      <div id="crosshair"></div>
+      <div class="overlay-msg" id="loadingOverlay">正在渲染中...</div>
+    </div>
+    <div class="legend" id="heatLegend">
+      <span>低开销</span>
+      <span class="legend-bar"></span>
+      <span id="heatMaxLabel">高开销</span>
+    </div>
+    <div class="hint" id="canvasHint">鼠标点击任意像素可发射光线探针，查看该点的命中信息与求交次数</div>
+    <div class="error-banner" id="errorBanner"></div>
+  </main>
+
+  <!-- 右侧统计面板 -->
+  <aside class="sidebar right">
+    <div class="card">
+      <div class="section-title">当前渲染统计</div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">渲染耗时</div><div class="v accent" id="kpiRenderMs">—</div></div>
+        <div class="kpi"><div class="k">建树耗时</div><div class="v" id="kpiBuildMs">—</div></div>
+        <div class="kpi"><div class="k">总光线数</div><div class="v" id="kpiRays">—</div></div>
+        <div class="kpi"><div class="k">使用线程</div><div class="v warn" id="kpiThreads">—</div></div>
+      </div>
+      <div style="margin-top:8px">
+        <div class="stat-row"><span class="name">场景物体数</span><span class="num" id="stObjects">—</span></div>
+        <div class="stat-row"><span class="name">节点访问 (平均/光线)</span><span class="num" id="stNodes">—</span></div>
+        <div class="stat-row"><span class="name">包围盒测试 (平均/光线)</span><span class="num" id="stBoxes">—</span></div>
+        <div class="stat-row"><span class="name">图元求交 (平均/光线)</span><span class="num" id="stPrims">—</span></div>
+      </div>
+    </div>
+
+    <div class="card" id="compareCard">
+      <div class="section-title">暴力 vs BVH 实测对比</div>
+      <div id="compareEmpty" class="note">点击左侧「一键对比」，在相同场景与相机下同时运行 BruteForce 与 BVH，自动校验像素一致性并计算加速比。</div>
+      <div id="compareBody" style="display:none">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
+          <span class="pill speed" id="cmpSpeedup">加速比 —</span>
+          <span class="pill ok" id="cmpDiff">像素差异 —</span>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label"><span>渲染耗时 (Brute)</span><span id="cmpBruteMs">—</span></div>
+          <div class="bar-track"><div class="bar-fill brute" id="barBruteMs" style="width:100%"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label"><span>渲染耗时 (BVH)</span><span id="cmpBvhMs">—</span></div>
+          <div class="bar-track"><div class="bar-fill bvh" id="barBvhMs" style="width:10%"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label"><span>图元求交 (Brute)</span><span id="cmpBrutePrim">—</span></div>
+          <div class="bar-track"><div class="bar-fill brute" id="barBrutePrim" style="width:100%"></div></div>
+        </div>
+        <div class="bar-group">
+          <div class="bar-label"><span>图元求交 (BVH)</span><span id="cmpBvhPrim">—</span></div>
+          <div class="bar-track"><div class="bar-fill bvh" id="barBvhPrim" style="width:10%"></div></div>
+        </div>
+        <div class="compare-thumbs">
+          <div><img id="thumbBrute" title="点击查看大图"><small>BruteForce 基准图</small></div>
+          <div><img id="thumbBvh" title="点击查看大图"><small>BVH 加速图</small></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="section-title">像素光线探针</div>
+      <div id="probeEmpty" class="note">点击中间画布的任意像素即可分析。</div>
+      <div id="probeBody" style="display:none">
+        <div class="stat-row"><span class="name">像素坐标</span><span class="num" id="prPixel">—</span></div>
+        <div class="stat-row"><span class="name">命中物体</span><span class="num" id="prObj">—</span></div>
+        <div class="stat-row"><span class="name">距离 t</span><span class="num" id="prDist">—</span></div>
+        <div class="stat-row"><span class="name">主光线 nodeVisits</span><span class="num" id="prNodes">—</span></div>
+        <div class="stat-row"><span class="name">主光线 boxTests</span><span class="num" id="prBoxes">—</span></div>
+        <div class="stat-row"><span class="name">主光线 primitiveTests</span><span class="num" id="prPrims">—</span></div>
+        <ul class="bounce-list" id="prBounces"></ul>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<div id="previewPane" class="hidden">
+  <iframe src="/preview/index.html" title="BVH 3D 包围盒观察器"></iframe>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+const fmtNum = n => Number(n).toLocaleString('en-US');
+const fmtMs = n => n < 1 ? `${n.toFixed(3)} ms` : `${n.toFixed(2)} ms`;
+
+const sceneDefaults = {
+  showcase:    {yaw: 18, pitch: 16, zoom: 1.0},
+  clustered:   {yaw: 28, pitch: 18, zoom: 1.0},
+  uniform:     {yaw: 28, pitch: 18, zoom: 1.0},
+  grid:        {yaw: 32, pitch: 22, zoom: 1.0},
+  overlapping: {yaw: 30, pitch: 20, zoom: 1.0}
+};
+
+let lastRenderCfg = null;
+
+function setLoading(on, text = '正在渲染中...') {
+  $('#loadingOverlay').textContent = text;
+  $('#loadingOverlay').classList.toggle('show', on);
+  $('#btnRender').disabled = on;
+  $('#btnCompare').disabled = on;
+}
+
+function showError(msg) {
+  const el = $('#errorBanner');
+  if (!msg) { el.classList.remove('show'); el.textContent = ''; return; }
+  el.textContent = msg;
+  el.classList.add('show');
+}
+
+function getConfig() {
+  const [w, h] = $('#res').value.split('x').map(Number);
+  return {
+    accel: $('#accel').value,
+    scene: $('#scene').value,
+    count: Number($('#count').value),
+    mode: $('#mode').value,
+    width: w,
+    height: h,
+    spp: Number($('#spp').value),
+    depth: Number($('#depth').value),
+    threads: Number($('#threads').value),
+    yaw: Number($('#yaw').value),
+    pitch: Number($('#pitch').value),
+    zoom: Number($('#zoom').value)
+  };
+}
+
+function syncSliders() {
+  $('#countVal').textContent = $('#count').value;
+  $('#yawVal').textContent = `${$('#yaw').value}°`;
+  $('#pitchVal').textContent = `${$('#pitch').value}°`;
+  $('#zoomVal').textContent = `${Number($('#zoom').value).toFixed(2)}×`;
+}
+
+function applySceneDefaults() {
+  const sc = $('#scene').value;
+  const d = sceneDefaults[sc] || sceneDefaults.clustered;
+  $('#yaw').value = d.yaw;
+  $('#pitch').value = d.pitch;
+  $('#zoom').value = d.zoom;
+  $('#countField').style.display = sc === 'showcase' ? 'none' : 'flex';
+  syncSliders();
+}
+
+function updateStats(res, objCount, mode) {
+  $('#kpiRenderMs').textContent = fmtMs(res.renderMs);
+  $('#kpiBuildMs').textContent = fmtMs(res.buildMs);
+  $('#kpiRays').textContent = fmtNum(res.totalRays);
+  $('#kpiThreads').textContent = `${res.threadsUsed} 线程`;
+  $('#stObjects').textContent = fmtNum(objCount);
+  $('#stNodes').textContent = `${fmtNum(res.stats.nodeVisits)} (${res.avgPerRay.nodeVisits.toFixed(1)})`;
+  $('#stBoxes').textContent = `${fmtNum(res.stats.boxTests)} (${res.avgPerRay.boxTests.toFixed(1)})`;
+  $('#stPrims').textContent = `${fmtNum(res.stats.primitiveTests)} (${res.avgPerRay.primitiveTests.toFixed(1)})`;
+
+  const isHeat = mode === 'heatmap_nodes' || mode === 'heatmap_tests';
+  $('#heatLegend').classList.toggle('show', isHeat);
+  if (isHeat) {
+    const label = mode === 'heatmap_nodes' ? '节点访问' : '求交次数';
+    $('#heatMaxLabel').textContent = `高开销 (峰值 ${fmtNum(res.maxPixelCost)} ${label})`;
+  }
+}
+
+async function doRender() {
+  showError('');
+  const cfg = getConfig();
+  lastRenderCfg = cfg;
+  $('#crosshair').style.display = 'none';
+  setLoading(true, cfg.accel === 'brute' && cfg.scene !== 'showcase' ? '暴力遍历渲染中（物体较多时会慢一些）...' : '正在渲染中...');
+  try {
+    const resp = await fetch('/api/render', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(cfg)
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '渲染失败');
+    $('#renderImg').src = data.imageUrl;
+    updateStats(data.result, data.objectCount, data.mode);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function doCompare() {
+  showError('');
+  const cfg = getConfig();
+  lastRenderCfg = cfg;
+  setLoading(true, '正在同时运行 BruteForce 与 BVH 对比...');
+  try {
+    const resp = await fetch('/api/compare', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify(cfg)
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '对比失败');
+
+    $('#compareEmpty').style.display = 'none';
+    $('#compareBody').style.display = 'block';
+    $('#cmpSpeedup').textContent = `渲染加速 ${data.renderSpeedup.toFixed(2)}×`;
+    const diffPill = $('#cmpDiff');
+    if (data.maxChannelDiff === 0) {
+      diffPill.className = 'pill ok';
+      diffPill.textContent = '像素完全一致 (差异=0)';
+    } else {
+      diffPill.className = 'pill bad';
+      diffPill.textContent = `存在差异 (${data.maxChannelDiff})`;
+    }
+
+    const maxMs = Math.max(data.brute.renderMs, data.bvh.renderMs, 0.001);
+    $('#cmpBruteMs').textContent = fmtMs(data.brute.renderMs);
+    $('#cmpBvhMs').textContent = fmtMs(data.bvh.renderMs);
+    $('#barBruteMs').style.width = `${(data.brute.renderMs / maxMs) * 100}%`;
+    $('#barBvhMs').style.width = `${Math.max(2, (data.bvh.renderMs / maxMs) * 100)}%`;
+
+    const maxPrim = Math.max(data.brute.stats.primitiveTests, data.bvh.stats.primitiveTests, 1);
+    $('#cmpBrutePrim').textContent = fmtNum(data.brute.stats.primitiveTests);
+    $('#cmpBvhPrim').textContent = `${fmtNum(data.bvh.stats.primitiveTests)} (↓${data.primitiveTestReduction.toFixed(1)}×)`;
+    $('#barBrutePrim').style.width = `${(data.brute.stats.primitiveTests / maxPrim) * 100}%`;
+    $('#barBvhPrim').style.width = `${Math.max(2, (data.bvh.stats.primitiveTests / maxPrim) * 100)}%`;
+
+    $('#thumbBrute').src = data.bruteImageUrl;
+    $('#thumbBvh').src = data.bvhImageUrl;
+    $('#renderImg').src = data.bvhImageUrl;
+    updateStats(data.bvh, data.objectCount, cfg.mode);
+  } catch (e) {
+    showError(e.message);
+  } finally {
+    setLoading(false);
+  }
+}
+
+async function handleProbe(ev) {
+  const img = $('#renderImg');
+  if (!lastRenderCfg || !img.naturalWidth) return;
+  const rect = img.getBoundingClientRect();
+  const relX = (ev.clientX - rect.left) / rect.width;
+  const relY = (ev.clientY - rect.top) / rect.height;
+  if (relX < 0 || relX > 1 || relY < 0 || relY > 1) return;
+
+  const px = Math.min(lastRenderCfg.width - 1, Math.max(0, Math.floor(relX * lastRenderCfg.width)));
+  const py = Math.min(lastRenderCfg.height - 1, Math.max(0, Math.floor(relY * lastRenderCfg.height)));
+
+  const ch = $('#crosshair');
+  ch.style.left = `${relX * 100}%`;
+  ch.style.top = `${relY * 100}%`;
+  ch.style.display = 'block';
+
+  try {
+    const resp = await fetch('/api/probe', {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({...lastRenderCfg, x: px, y: py})
+    });
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.error || '探针查询失败');
+
+    $('#probeEmpty').style.display = 'none';
+    $('#probeBody').style.display = 'block';
+    $('#prPixel').textContent = `(${px}, ${py})`;
+    $('#prObj').textContent = data.hit ? `${data.primitiveType} #${data.objectId}` : '天空背景（未命中）';
+    $('#prDist').textContent = data.hit ? data.distance.toFixed(3) : '∞';
+    $('#prNodes').textContent = fmtNum(data.primaryStats.nodeVisits);
+    $('#prBoxes').textContent = fmtNum(data.primaryStats.boxTests);
+    $('#prPrims').textContent = fmtNum(data.primaryStats.primitiveTests);
+
+    const list = $('#prBounces');
+    list.innerHTML = '';
+    data.bounces.forEach((b, idx) => {
+      const li = document.createElement('li');
+      li.textContent = b.hit
+        ? `第 ${idx + 1} 段：命中 #${b.objectId} (t=${b.t.toFixed(2)})`
+        : `第 ${idx + 1} 段：飞向天空`;
+      list.appendChild(li);
+    });
+  } catch (e) {
+    showError(e.message);
+  }
+}
+
+$('#thumbBrute').onclick = () => { $('#renderImg').src = $('#thumbBrute').src; };
+$('#thumbBvh').onclick = () => { $('#renderImg').src = $('#thumbBvh').src; };
+
+$('#tabRender').onclick = () => {
+  $('#tabRender').classList.add('active');
+  $('#tabPreview').classList.remove('active');
+  $('#workspace').classList.remove('hidden');
+  $('#previewPane').classList.add('hidden');
+};
+$('#tabPreview').onclick = () => {
+  $('#tabPreview').classList.add('active');
+  $('#tabRender').classList.remove('active');
+  $('#workspace').classList.add('hidden');
+  $('#previewPane').classList.remove('hidden');
+};
+
+['count', 'yaw', 'pitch', 'zoom'].forEach(id => $('#' + id).addEventListener('input', syncSliders));
+$('#scene').onchange = () => { applySceneDefaults(); doRender(); };
+$('#mode').onchange = doRender;
+$('#accel').onchange = doRender;
+$('#btnResetCam').onclick = () => { applySceneDefaults(); doRender(); };
+$('#btnRender').onclick = doRender;
+$('#btnCompare').onclick = doCompare;
+$('#renderImg').onclick = handleProbe;
+
+(async () => {
+  try {
+    const r = await fetch('/api/status');
+    const st = await r.json();
+    $('#engineStatus').textContent = st.exeFound ? '引擎就绪' : '缺少 raytracer.exe';
+    $('#engineStatus').style.color = st.exeFound ? '#3dd68c' : '#ff6b6b';
+  } catch {
+    $('#engineStatus').textContent = '连接失败';
+  }
+  applySceneDefaults();
+  doRender();
+})();
+</script>
+</body>
+</html>
