@@ -24,3 +24,4 @@ private:
                           const std::vector<AABB>&, unsigned, std::size_t);
 };
 } // namespace rt
+
