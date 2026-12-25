@@ -1,5 +1,6 @@
 #include "../bvh/BVH.h"
 #include <cassert>
+#include <cmath>
 #include <iostream>
 #include <random>
 
@@ -47,6 +48,15 @@ int main() {
     overlap.resize(8, Sphere{{0, 0, 4}, 1});
     build(overlap);
     check(forward);
+
+    // 三角形求交的 t 可能比零厚度包围盒的出口大一个浮点间隔。
+    build({Triangle{{0, 0, 0.1}, {3, 0, 0.1}, {0, 1, 0.1}}});
+    Ray boundary{{0.5, 0.25, 0}, {0, 0, 1}};
+    Statistics stats;
+    const double t = reference.intersect(boundary, {}, stats).value().t;
+    check(boundary, {t, t});
+    check(boundary, {0, std::nextafter(t, 0.0)});
+    check(boundary, {std::nextafter(t, 1.0), 1});
 
     std::mt19937 rng(42);
     std::uniform_real_distribution<double> coord(-10, 10);

@@ -1,6 +1,7 @@
 #include "Accelerator.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 namespace rt {
 void AABB::expand(const AABB& b) {
@@ -23,13 +24,18 @@ AABB bounds(const Primitive& object) {
 std::optional<Interval> AABB::clip(const Ray& ray, Interval range, Statistics& stats) const {
     ++stats.boxTests;
     if (range.min > range.max) return std::nullopt;
+    // 只放宽包围盒的面，避免舍入误差提前剪枝。物体求交仍使用原闭区间。
+    constexpr double tolerance = 8 * std::numeric_limits<double>::epsilon();
     for (int i = 0; i < 3; ++i) {
         double o = ray.origin[i], d = ray.direction[i];
+        const double scale = std::max(1.0, std::abs(o));
+        const double lo = low[i] - tolerance * std::max(scale, std::abs(low[i]));
+        const double hi = high[i] + tolerance * std::max(scale, std::abs(high[i]));
         if (d == 0) {
-            if (o < low[i] || o > high[i]) return std::nullopt;
+            if (o < lo || o > hi) return std::nullopt;
             continue;
         }
-        double enter = (low[i] - o) / d, exit = (high[i] - o) / d;
+        double enter = (lo - o) / d, exit = (hi - o) / d;
         if (enter > exit) std::swap(enter, exit);
         range.min = std::max(range.min, enter);
         range.max = std::min(range.max, exit);
