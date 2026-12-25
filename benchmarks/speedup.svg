@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1000" height="560" viewBox="0 0 1000 560">
+<rect width="1000" height="560" fill="white"/><g font-family="Arial, sans-serif" fill="#172638">
+<text x="35" y="42" font-size="25" font-weight="bold">Acceleration depends on scene structure and ray distribution</text>
+<text x="35" y="69" font-size="14" fill="#526474">10,000 objects, 4,096 identical rays, median of 5 runs; logarithmic speedup relative to brute force</text>
+<rect x="35" y="90" width="16" height="12" fill="#2563eb"/><text x="58" y="101" font-size="13">BVH</text><rect x="125" y="90" width="16" height="12" fill="#0f8c70"/><text x="148" y="101" font-size="13">KD-Tree</text>
+<line x1='198' y1='125' x2='198' y2='484' stroke="#e2e8f0"/><text x='198' y='506' font-size='13' text-anchor='middle'>0.5x</text>
+<line x1='255.451431073761' y1='125' x2='255.451431073761' y2='484' stroke-dasharray="5 4" stroke="#64748b"/><text x='255.451431073761' y='506' font-size='13' text-anchor='middle'>1x</text>
+<line x1='446.300954049174' y1='125' x2='446.300954049174' y2='484' stroke="#e2e8f0"/><text x='446.300954049174' y='506' font-size='13' text-anchor='middle'>10x</text>
+<line x1='637.150477024587' y1='125' x2='637.150477024587' y2='484' stroke="#e2e8f0"/><text x='637.150477024587' y='506' font-size='13' text-anchor='middle'>100x</text>
+<line x1='828' y1='125' x2='828' y2='484' stroke="#e2e8f0"/><text x='828' y='506' font-size='13' text-anchor='middle'>1000x</text>
+<text x='35' y='160' font-size='14' font-weight='bold'>Uniform</text>
+<rect x='255.451431073761' y='139' width='331.235686742612' height='17' rx='3' fill='#2563eb'/><text x='592.687117816373' y='153' font-size='13' text-anchor='start'>54.40x</text>
+<rect x='255.451431073761' y='164' width='307.633742137223' height='17' rx='3' fill='#0f8c70'/><text x='569.085173210984' y='178' font-size='13' text-anchor='start'>40.92x</text>
+<text x='35' y='230' font-size='14' font-weight='bold'>Clustered</text>
+<rect x='255.451431073761' y='209' width='489.251781966042' height='17' rx='3' fill='#2563eb'/><text x='750.703213039803' y='223' font-size='13' text-anchor='start'>366.06x</text>
+<rect x='255.451431073761' y='234' width='375.544721559417' height='17' rx='3' fill='#0f8c70'/><text x='636.996152633179' y='248' font-size='13' text-anchor='start'>92.84x</text>
+<text x='35' y='300' font-size='14' font-weight='bold'>Grid</text>
+<rect x='255.451431073761' y='279' width='318.969201867977' height='17' rx='3' fill='#2563eb'/><text x='580.420632941738' y='293' font-size='13' text-anchor='start'>46.92x</text>
+<rect x='255.451431073761' y='304' width='334.575186593242' height='17' rx='3' fill='#0f8c70'/><text x='596.026617667004' y='318' font-size='13' text-anchor='start'>56.63x</text>
+<text x='35' y='370' font-size='14' font-weight='bold'>Overlap (wide)</text>
+<rect x='255.451431073761' y='349' width='540.663795584125' height='17' rx='3' fill='#2563eb'/><text x='802.115226657886' y='363' font-size='13' text-anchor='start'>680.66x</text>
+<rect x='255.451431073761' y='374' width='496.634804800271' height='17' rx='3' fill='#0f8c70'/><text x='758.086235874032' y='388' font-size='13' text-anchor='start'>400.16x</text>
+<text x='35' y='440' font-size='14' font-weight='bold'>Overlap (focused)</text>
+<rect x='255.451431073761' y='419' width='115.226268875174' height='17' rx='3' fill='#2563eb'/><text x='376.677699948935' y='433' font-size='13' text-anchor='start'>4.02x</text>
+<rect x='239.8679998369' y='444' width='15.5834312368619' height='17' rx='3' fill='#0f8c70'/><text x='233.8679998369' y='458' font-size='13' text-anchor='end'>0.83x</text>
+<text x="198" y="532" font-size="12" fill="#526474">1x = no acceleration. Wide overlap: 5 hits / 4,096 rays; focused overlap: 4,096 hits.</text></g></svg>
