@@ -33,7 +33,7 @@ target_include_directories(raytracer PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(Threads REQUIRED)
 target_link_libraries(raytracer PRIVATE Threads::Threads)
 
-# 成员 B 的已有单元测试与预览导出工具
+# 成员 B 的已有单元测试
 add_executable(bvh_test
     core/Accelerator.cpp
     bvh/BVH.cpp
@@ -48,11 +48,3 @@ add_executable(scene_generator_test
     tests/SceneGeneratorTest.cpp
 )
 target_include_directories(scene_generator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-
-add_executable(preview_export
-    core/Accelerator.cpp
-    bvh/BVH.cpp
-    scene/SceneGenerator.cpp
-    preview/Export.cpp
-)
-target_include_directories(preview_export PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})

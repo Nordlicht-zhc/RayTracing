@@ -2,8 +2,12 @@
 #include "../core/Accelerator.h"
 
 namespace rt {
+enum class SplitMethod { Median, SAH };
+
 class BVH final : public Accelerator {
 public:
+    BVH() = default;
+    explicit BVH(SplitMethod method) : method_(method) {}
     void build(std::shared_ptr<const Scene> scene) override;
     // 供可视化使用，根节点在第 0 层。
     std::vector<std::vector<AABB>> boxesByDepth() const;
@@ -18,12 +22,15 @@ private:
         bool isLeaf() const { return !left && !right; }
     };
 
+    SplitMethod method_ = SplitMethod::Median;
     std::shared_ptr<const Scene> scene_;
     std::vector<std::size_t> ids_;
     std::unique_ptr<Node> root_;
 
     std::unique_ptr<Node> buildNode(std::size_t begin, std::size_t end,
-                                    const std::vector<AABB>& boxes);
+                                    const std::vector<AABB>& boxes, int depth);
+    std::size_t splitMedian(const Node&, const std::vector<AABB>&);
+    std::optional<std::size_t> splitSAH(const Node&, const std::vector<AABB>&);
     // 调用前已确认射线与当前节点的包围盒相交。
     void traverse(const Node&, const Ray&, Interval&, std::optional<Hit>&,
                   Statistics&) const;

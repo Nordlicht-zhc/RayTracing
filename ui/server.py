@@ -17,8 +17,6 @@ from pathlib import Path
 ROOT_DIR = Path(__file__).resolve().parent.parent
 UI_DIR = ROOT_DIR / "ui"
 CACHE_DIR = UI_DIR / ".cache"
-PREVIEW_DIR = ROOT_DIR / "preview"
-
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 _render_lock = threading.Lock()
 
@@ -154,12 +152,7 @@ class RayTracerHandler(BaseHTTPRequestHandler):
             self.send_json(200, {
                 "exeFound": exe is not None,
                 "exePath": str(exe) if exe else "",
-                "hasPreview": (PREVIEW_DIR / "index.html").is_file(),
             })
-            return
-        if path.startswith("/preview/"):
-            rel = path[len("/preview/"):] or "index.html"
-            self.serve_from_dir(PREVIEW_DIR, rel)
             return
         if path.startswith("/cache/"):
             rel = path[len("/cache/"):]
@@ -219,7 +212,7 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         return args
 
     def handle_render(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), {"bvh", "sah", "brute"}, "bvh")
         out_name = "latest_render.bmp"
         out_path = CACHE_DIR / out_name
         args = ["--accel", accel, *self.common_args(body), "--out", str(out_path)]
@@ -232,14 +225,12 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_compare(self, body: dict) -> None:
-        # 对比模式下为了避免暴力遍历等待过久，默认尊重用户参数并限制上限
-        out_brute = CACHE_DIR / "compare_brute.bmp"
-        out_bvh = CACHE_DIR / "compare_bvh.bmp"
+        first, second = ("bvh", "sah") if body.get("pair") == "sah" else ("brute", "bvh")
         args = [
-            "--compare",
+            "--compare", "--accel", second,
             *self.common_args(body),
-            "--out", str(out_brute),
-            "--out-bvh", str(out_bvh),
+            "--out", str(CACHE_DIR / f"compare_{first}.bmp"),
+            "--out-bvh", str(CACHE_DIR / f"compare_{second}.bmp"),
         ]
         with _render_lock:
             ok, data = run_raytracer(args, timeout_sec=180)
@@ -247,12 +238,12 @@ class RayTracerHandler(BaseHTTPRequestHandler):
             self.send_json(500, {"error": data})
             return
         stamp = int(time.time() * 1000)
-        data["bruteImageUrl"] = f"/cache/compare_brute.bmp?t={stamp}"
-        data["bvhImageUrl"] = f"/cache/compare_bvh.bmp?t={stamp}"
+        for name in (first, second):
+            data[name + "ImageUrl"] = f"/cache/compare_{name}.bmp?t={stamp}"
         self.send_json(200, data)
 
     def handle_probe(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), {"bvh", "sah", "brute"}, "bvh")
         width = safe_int(body.get("width"), 640, 128, 1600)
         height = safe_int(body.get("height"), 480, 96, 1080)
         x = safe_int(body.get("x"), width // 2, 0, width - 1)

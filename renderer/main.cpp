@@ -18,6 +18,7 @@ using namespace rt;
 namespace {
 std::unique_ptr<Accelerator> createAccelerator(const std::string& name) {
     if (name == "bvh") return std::make_unique<BVH>();
+    if (name == "sah") return std::make_unique<BVH>(SplitMethod::SAH);
     if (name == "brute") return std::make_unique<BruteForce>();
     // 同学 C 接入位置：
     // if (name == "kdtree") return std::make_unique<KDTree>();
@@ -177,7 +178,7 @@ int main(int argc, char* argv[]) {
             probeX = std::stoi(nextStr());
             probeY = std::stoi(nextStr());
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "用法: raytracer [--accel bvh|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
+            std::cout << "用法: raytracer [--accel bvh|sah|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
                       << "                [--count N] [--width W] [--height H] [--spp 1|4] [--depth D] [--threads T]\n"
                       << "                [--mode shaded|heatmap_nodes|heatmap_tests|normal]\n"
                       << "                [--yaw DEG] [--pitch DEG] [--zoom Z] [--out FILE.bmp]\n"
@@ -225,20 +226,21 @@ int main(int argc, char* argv[]) {
     cfg.threads = threads;
     cfg.mode = parseMode(modeName);
 
-    // 3. 一键对比模式：同时跑 BruteForce 与 BVH，校验像素完全一致并计算加速比
+    // --compare 默认比较暴力与中位数，搭配 --accel sah 则比较两种 BVH。
     if (doCompare) {
-        BruteForce brute;
-        BVH bvh;
-        auto resBrute = renderScene(scene, camera, brute, cfg);
-        auto resBvh = renderScene(scene, camera, bvh, cfg);
-        int diff = maxChannelDiff(resBrute.rgb, resBvh.rgb);
+        const bool compareSAH = accelName == "sah";
+        auto first = createAccelerator(compareSAH ? "bvh" : "brute");
+        auto second = createAccelerator(compareSAH ? "sah" : "bvh");
+        auto baseline = renderScene(scene, camera, *first, cfg);
+        auto candidate = renderScene(scene, camera, *second, cfg);
+        int diff = maxChannelDiff(baseline.rgb, candidate.rgb);
 
-        if (!outPath.empty()) writeBMP(outPath, resBrute.width, resBrute.height, resBrute.rgb);
-        if (!outBvhPath.empty()) writeBMP(outBvhPath, resBvh.width, resBvh.height, resBvh.rgb);
+        if (!outPath.empty()) writeBMP(outPath, baseline.width, baseline.height, baseline.rgb);
+        if (!outBvhPath.empty()) writeBMP(outBvhPath, candidate.width, candidate.height, candidate.rgb);
 
-        double speedup = (resBvh.renderMs > 1e-6) ? (resBrute.renderMs / resBvh.renderMs) : 0.0;
-        double primRatio = (resBvh.stats.primitiveTests > 0)
-            ? static_cast<double>(resBrute.stats.primitiveTests) / resBvh.stats.primitiveTests
+        double speedup = (candidate.renderMs > 1e-6) ? (baseline.renderMs / candidate.renderMs) : 0.0;
+        double primRatio = (candidate.stats.primitiveTests > 0)
+            ? static_cast<double>(baseline.stats.primitiveTests) / candidate.stats.primitiveTests
             : 0.0;
 
         std::ostringstream ss;
@@ -249,10 +251,10 @@ int main(int argc, char* argv[]) {
            << "\"maxChannelDiff\":" << diff << ","
            << "\"renderSpeedup\":" << speedup << ","
            << "\"primitiveTestReduction\":" << primRatio << ","
-           << "\"brute\":";
-        writeStatsJson(ss, resBrute);
-        ss << ",\"bvh\":";
-        writeStatsJson(ss, resBvh);
+           << (compareSAH ? "\"bvh\":" : "\"brute\":");
+        writeStatsJson(ss, baseline);
+        ss << (compareSAH ? ",\"sah\":" : ",\"bvh\":");
+        writeStatsJson(ss, candidate);
         ss << "}";
         emitJson(jsonPath, ss.str());
         return 0;

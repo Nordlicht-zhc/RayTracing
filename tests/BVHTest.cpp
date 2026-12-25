@@ -1,13 +1,17 @@
 #include "../bvh/BVH.h"
-#include <cassert>
+#include <stdexcept>
 #include <cmath>
 #include <iostream>
 #include <random>
 
 using namespace rt;
 
-int main() {
-    BVH tree;
+void require(bool ok) {
+    if (!ok) throw std::runtime_error("BVH regression check failed");
+}
+
+int runChecks(SplitMethod method) {
+    BVH tree(method);
     BruteForce reference;
     auto build = [&](const Scene& objects) {
         auto scene = std::make_shared<const Scene>(objects);
@@ -20,10 +24,10 @@ int main() {
         Statistics a, b;
         auto hit = tree.intersect(ray, range, a);
         auto expected = reference.intersect(ray, range, b);
-        assert(bool(hit) == bool(expected));
+        require(bool(hit) == bool(expected));
         if (expected) {
-            assert(hit->objectId == expected->objectId && hit->t == expected->t);
-            assert(hit->normal.x == expected->normal.x && hit->normal.y == expected->normal.y
+            require(hit->objectId == expected->objectId && hit->t == expected->t);
+            require(hit->normal.x == expected->normal.x && hit->normal.y == expected->normal.y
                    && hit->normal.z == expected->normal.z);
         }
         ++checks;
@@ -37,8 +41,8 @@ int main() {
     Ray forward{{0, 0, 0}, {0, 0, 1}};
     auto front = check(forward);
     auto back = check({{0, 0, 27}, {0, 0, -1}});
-    assert(front.primitiveTests == 4 && back.primitiveTests == 4);
-    assert(front.boxTests == 3 && back.boxTests == 3);
+    require(front.primitiveTests == 4 && back.primitiveTests == 4);
+    require(front.boxTests == 3 && back.boxTests == 3);
     check(forward, {2, 2});
     check(forward, {0, 1});
     check({{0, 0, 3}, {0, 0, 2}});
@@ -70,7 +74,32 @@ int main() {
     for (int i = 0; i < 10000; ++i)
         check({point(), point()}, i % 2 ? Interval{} : Interval{0.1, 0.8});
 
+    // 离群球单独成组时，穿过两组之间空隙的光线无需检测物体。
+    Scene isolated;
+    for (int i = 1; i <= 7; ++i) isolated.push_back(Sphere{{double(i), 0, 0}, 0.5});
+    isolated.push_back(Sphere{{100, 0, 0}, 0.5});
+    build(isolated);
+    auto levels = tree.boxesByDepth();
+    require(levels.size() >= 2 && levels[1].size() == 2);
+    auto gap = check({{50, 0, -2}, {0, 0, 1}});
+    if (method == SplitMethod::SAH) {
+        require(levels[1][0].high.x == 7.5 && levels[1][1].low.x == 99.5);
+        require(gap.primitiveTests == 0);
+    } else {
+        require(gap.primitiveTests == 4);
+    }
+    build(Scene(8, Sphere{{0, 0, 3}, 1}));
+    if (method == SplitMethod::SAH) require(tree.boxesByDepth().size() == 1);
+    check(forward);
+    build(Scene(32, Sphere{{0, 0, 3}, 1}));
+    require(tree.boxesByDepth().size() > 1);
+    check(forward);
     build({});
     check(forward);
-    std::cout << checks << " BVH checks passed\n";
+    return checks;
+}
+
+int main() {
+    std::cout << runChecks(SplitMethod::Median) << " Median checks passed\n";
+    std::cout << runChecks(SplitMethod::SAH) << " SAH checks passed\n";
 }

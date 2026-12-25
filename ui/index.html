@@ -15,16 +15,9 @@ body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 "Microsoft Ya
 header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:12px 20px;background:#08121e;border-bottom:1px solid var(--line);flex-shrink:0}
 .brand{display:flex;align-items:center;gap:10px;font-size:17px;font-weight:700}
 .brand .dot{width:10px;height:10px;border-radius:50%;background:linear-gradient(135deg,var(--accent),#4f8dff);box-shadow:0 0 10px var(--accent)}
-.tabs{display:flex;gap:8px}
-.tab{border:1px solid var(--line);background:transparent;color:var(--muted);padding:6px 14px;border-radius:8px;cursor:pointer;font:inherit;transition:.15s}
-.tab:hover{color:var(--text);border-color:#446b94}
-.tab.active{background:var(--accent);color:#06202e;border-color:var(--accent);font-weight:600}
 .status-badge{font-size:12px;color:var(--muted);padding:4px 10px;border-radius:999px;background:var(--panel);border:1px solid var(--line)}
 
 #workspace{flex:1;display:grid;grid-template-columns:280px 1fr 310px;min-height:0}
-#workspace.hidden,#previewPane.hidden{display:none}
-#previewPane{flex:1;display:flex;flex-direction:column;min-height:0}
-#previewPane iframe{flex:1;width:100%;border:0;background:#10263c}
 
 .sidebar{background:var(--panel);border-right:1px solid var(--line);padding:14px 16px;overflow-y:auto;display:flex;flex-direction:column;gap:12px}
 .sidebar.right{border-right:0;border-left:1px solid var(--line)}
@@ -104,10 +97,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 <body>
 <header>
   <div class="brand"><span class="dot"></span>实时光线追踪与空间加速结构工作台</div>
-  <div class="tabs">
-    <button class="tab active" id="tabRender">光线追踪与加速对比</button>
-    <button class="tab" id="tabPreview">BVH 3D 包围盒观察器（成员 B）</button>
-  </div>
+  <strong>光线追踪与加速对比</strong>
   <div class="status-badge" id="engineStatus">检测引擎中...</div>
 </header>
 
@@ -119,7 +109,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <div class="field">
         <label>加速结构</label>
         <select id="accel">
-          <option value="bvh">BVH 层次包围盒（成员 B）</option>
+          <option value="bvh">BVH · 中位数 Median</option>
+          <option value="sah">BVH · 分桶 SAH</option>
           <option value="brute">BruteForce 暴力遍历（基准）</option>
           <option value="kdtree" disabled>KD-Tree 空间划分（待成员 C 接入）</option>
         </select>
@@ -130,7 +121,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <label>渲染场景</label>
       <select id="scene">
         <option value="showcase">光追展厅（金属 / 玻璃 / 阴影 / 晶体）</option>
-        <option value="clustered">聚集分布 Clustered（成员 B）</option>
+        <option value="clustered" selected>聚集分布 Clustered（成员 B）</option>
         <option value="uniform">均匀随机 Uniform（成员 B）</option>
         <option value="grid">规则网格 Grid（成员 B）</option>
         <option value="overlapping">高度重叠 Overlapping（成员 B）</option>
@@ -139,7 +130,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
     <div class="field" id="countField" style="display:none">
       <label>物体数量 N <span class="val" id="countVal">512</span></label>
-      <input type="range" id="count" min="32" max="5000" step="32" value="512">
+      <input type="range" id="count" min="32" max="20000" step="1" value="512">
+      <div id="sizes" style="display:flex;gap:5px">
+        <button class="ghost">512</button><button class="ghost">2048</button>
+        <button class="ghost">10000</button><button class="ghost">20000</button>
+      </div>
     </div>
 
     <div class="field">
@@ -210,9 +205,16 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
     <button class="ghost" id="btnResetCam">重置默认视角</button>
 
+    <div class="field">
+      <label for="pair">一键对比方案</label>
+      <select id="pair">
+        <option value="sah">Median vs 分桶 SAH</option>
+        <option value="bvh">暴力遍历 vs Median</option>
+      </select>
+    </div>
     <div class="btn-group">
       <button class="primary" id="btnRender">立即渲染</button>
-      <button class="secondary" id="btnCompare">一键对比（暴力 vs BVH）</button>
+      <button class="secondary" id="btnCompare">一键对比</button>
     </div>
     <div class="note">提示：点击画面任意像素，可在右侧查看该像素光线的加速结构遍历开销与反射/折射反弹链。</div>
   </aside>
@@ -252,32 +254,17 @@ button:disabled{opacity:.5;cursor:not-allowed}
     </div>
 
     <div class="card" id="compareCard">
-      <div class="section-title">暴力 vs BVH 实测对比</div>
-      <div id="compareEmpty" class="note">点击左侧「一键对比」，在相同场景与相机下同时运行 BruteForce 与 BVH，自动校验像素一致性并计算加速比。</div>
+      <div class="section-title">实测对比</div>
+      <div id="compareEmpty" class="note">点击「一键对比」，用同一场景和相机分别渲染两种算法。</div>
       <div id="compareBody" style="display:none">
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
           <span class="pill speed" id="cmpSpeedup">加速比 —</span>
           <span class="pill ok" id="cmpDiff">像素差异 —</span>
         </div>
-        <div class="bar-group">
-          <div class="bar-label"><span>渲染耗时 (Brute)</span><span id="cmpBruteMs">—</span></div>
-          <div class="bar-track"><div class="bar-fill brute" id="barBruteMs" style="width:100%"></div></div>
-        </div>
-        <div class="bar-group">
-          <div class="bar-label"><span>渲染耗时 (BVH)</span><span id="cmpBvhMs">—</span></div>
-          <div class="bar-track"><div class="bar-fill bvh" id="barBvhMs" style="width:10%"></div></div>
-        </div>
-        <div class="bar-group">
-          <div class="bar-label"><span>图元求交 (Brute)</span><span id="cmpBrutePrim">—</span></div>
-          <div class="bar-track"><div class="bar-fill brute" id="barBrutePrim" style="width:100%"></div></div>
-        </div>
-        <div class="bar-group">
-          <div class="bar-label"><span>图元求交 (BVH)</span><span id="cmpBvhPrim">—</span></div>
-          <div class="bar-track"><div class="bar-fill bvh" id="barBvhPrim" style="width:10%"></div></div>
-        </div>
+        <div id="metrics"></div>
         <div class="compare-thumbs">
-          <div><img id="thumbBrute" title="点击查看大图"><small>BruteForce 基准图</small></div>
-          <div><img id="thumbBvh" title="点击查看大图"><small>BVH 加速图</small></div>
+          <div><img id="thumbFirst" title="点击查看大图"><small>基准图</small></div>
+          <div><img id="thumbSecond" title="点击查看大图"><small>对比图</small></div>
         </div>
       </div>
     </div>
@@ -296,10 +283,6 @@ button:disabled{opacity:.5;cursor:not-allowed}
       </div>
     </div>
   </aside>
-</div>
-
-<div id="previewPane" class="hidden">
-  <iframe src="/preview/index.html" title="BVH 3D 包围盒观察器"></iframe>
 </div>
 
 <script>
@@ -387,7 +370,6 @@ function updateStats(res, objCount, mode) {
 async function doRender() {
   showError('');
   const cfg = getConfig();
-  lastRenderCfg = cfg;
   $('#crosshair').style.display = 'none';
   setLoading(true, cfg.accel === 'brute' && cfg.scene !== 'showcase' ? '暴力遍历渲染中（物体较多时会慢一些）...' : '正在渲染中...');
   try {
@@ -398,6 +380,9 @@ async function doRender() {
     });
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '渲染失败');
+    lastRenderCfg = cfg;
+    $('#compareBody').style.display = 'none';
+    $('#compareEmpty').style.display = 'block';
     $('#renderImg').src = data.imageUrl;
     updateStats(data.result, data.objectCount, data.mode);
   } catch (e) {
@@ -410,8 +395,10 @@ async function doRender() {
 async function doCompare() {
   showError('');
   const cfg = getConfig();
-  lastRenderCfg = cfg;
-  setLoading(true, '正在同时运行 BruteForce 与 BVH 对比...');
+  cfg.pair = $('#pair').value;
+  const names = cfg.pair === 'sah' ? ['bvh','sah'] : ['brute','bvh'];
+  const labels = {brute:'暴力遍历', bvh:'Median', sah:'SAH'};
+  setLoading(true, '正在对比 ' + names.map(n=>labels[n]).join(' 与 ') + '…');
   try {
     const resp = await fetch('/api/compare', {
       method: 'POST',
@@ -423,32 +410,45 @@ async function doCompare() {
 
     $('#compareEmpty').style.display = 'none';
     $('#compareBody').style.display = 'block';
-    $('#cmpSpeedup').textContent = `渲染加速 ${data.renderSpeedup.toFixed(2)}×`;
-    const diffPill = $('#cmpDiff');
-    if (data.maxChannelDiff === 0) {
-      diffPill.className = 'pill ok';
-      diffPill.textContent = '像素完全一致 (差异=0)';
-    } else {
-      diffPill.className = 'pill bad';
-      diffPill.textContent = `存在差异 (${data.maxChannelDiff})`;
+    const [a,b] = names.map(n=>data[n]);
+    $('#cmpSpeedup').textContent = `渲染耗时比 ${labels[names[0]]}/${labels[names[1]]} ${data.renderSpeedup.toFixed(2)}×`;
+    const diff = $('#cmpDiff');
+    const heat = cfg.mode.startsWith('heatmap');
+    diff.className = 'pill ' + (heat ? 'speed' : data.maxChannelDiff ? 'bad' : 'ok');
+    diff.textContent = heat ? '热力图按各算法开销着色' :
+      data.maxChannelDiff ? '最大像素差 '+data.maxChannelDiff : '像素完全一致';
+
+    const metrics = $('#metrics');
+    metrics.replaceChildren();
+    function bars(label, values, format) {
+      const max = Math.max(...values, 0.001);
+      values.forEach((v,i)=>{
+        const row = document.createElement('div');
+        row.className = 'bar-group';
+        row.innerHTML = `<div class="bar-label"><span>${label} · ${labels[names[i]]}</span><span>${format(v)}</span></div>
+          <div class="bar-track"><div class="bar-fill ${i?'bvh':'brute'}" style="width:${100*v/max}%"></div></div>`;
+        metrics.append(row);
+      });
     }
-
-    const maxMs = Math.max(data.brute.renderMs, data.bvh.renderMs, 0.001);
-    $('#cmpBruteMs').textContent = fmtMs(data.brute.renderMs);
-    $('#cmpBvhMs').textContent = fmtMs(data.bvh.renderMs);
-    $('#barBruteMs').style.width = `${(data.brute.renderMs / maxMs) * 100}%`;
-    $('#barBvhMs').style.width = `${Math.max(2, (data.bvh.renderMs / maxMs) * 100)}%`;
-
-    const maxPrim = Math.max(data.brute.stats.primitiveTests, data.bvh.stats.primitiveTests, 1);
-    $('#cmpBrutePrim').textContent = fmtNum(data.brute.stats.primitiveTests);
-    $('#cmpBvhPrim').textContent = `${fmtNum(data.bvh.stats.primitiveTests)} (↓${data.primitiveTestReduction.toFixed(1)}×)`;
-    $('#barBrutePrim').style.width = `${(data.brute.stats.primitiveTests / maxPrim) * 100}%`;
-    $('#barBvhPrim').style.width = `${Math.max(2, (data.bvh.stats.primitiveTests / maxPrim) * 100)}%`;
-
-    $('#thumbBrute').src = data.bruteImageUrl;
-    $('#thumbBvh').src = data.bvhImageUrl;
-    $('#renderImg').src = data.bvhImageUrl;
-    updateStats(data.bvh, data.objectCount, cfg.mode);
+    bars('建树', [a.buildMs,b.buildMs], fmtMs);
+    bars('渲染', [a.renderMs,b.renderMs], fmtMs);
+    bars('总耗时', [a.totalMs,b.totalMs], fmtMs);
+    bars('图元求交', [a.stats.primitiveTests,b.stats.primitiveTests], fmtNum);
+    bars('包围盒检测', [a.stats.boxTests,b.stats.boxTests], fmtNum);
+    const thumbs = [$('#thumbFirst'),$('#thumbSecond')];
+    names.forEach((name,i)=>{
+      const thumb = thumbs[i];
+      thumb.src = data[name+'ImageUrl'];
+      thumb.nextElementSibling.textContent = labels[name];
+      thumb.onclick = ()=>{
+        lastRenderCfg = {...cfg,accel:name};
+        $('#accel').value = name;
+        $('#crosshair').style.display = 'none';
+        $('#renderImg').src = thumb.src;
+        updateStats(data[name],data.objectCount,cfg.mode);
+      };
+    });
+    thumbs[1].click();
   } catch (e) {
     showError(e.message);
   } finally {
@@ -504,23 +504,10 @@ async function handleProbe(ev) {
   }
 }
 
-$('#thumbBrute').onclick = () => { $('#renderImg').src = $('#thumbBrute').src; };
-$('#thumbBvh').onclick = () => { $('#renderImg').src = $('#thumbBvh').src; };
-
-$('#tabRender').onclick = () => {
-  $('#tabRender').classList.add('active');
-  $('#tabPreview').classList.remove('active');
-  $('#workspace').classList.remove('hidden');
-  $('#previewPane').classList.add('hidden');
-};
-$('#tabPreview').onclick = () => {
-  $('#tabPreview').classList.add('active');
-  $('#tabRender').classList.remove('active');
-  $('#workspace').classList.add('hidden');
-  $('#previewPane').classList.remove('hidden');
-};
-
 ['count', 'yaw', 'pitch', 'zoom'].forEach(id => $('#' + id).addEventListener('input', syncSliders));
+document.querySelectorAll('#sizes button').forEach(button=>{
+  button.onclick = ()=>{ $('#count').value = button.textContent; syncSliders(); };
+});
 $('#scene').onchange = () => { applySceneDefaults(); doRender(); };
 $('#mode').onchange = doRender;
 $('#accel').onchange = doRender;
@@ -529,6 +516,8 @@ $('#btnRender').onclick = doRender;
 $('#btnCompare').onclick = doCompare;
 $('#renderImg').onclick = handleProbe;
 
+applySceneDefaults();
+doRender();
 (async () => {
   try {
     const r = await fetch('/api/status');
@@ -538,8 +527,6 @@ $('#renderImg').onclick = handleProbe;
   } catch {
     $('#engineStatus').textContent = '连接失败';
   }
-  applySceneDefaults();
-  doRender();
 })();
 </script>
 </body>
