@@ -1,0 +1,8 @@
+Compiler: GCC 16.2.0 (w64devkit 2.12.1)
+CPU: Intel(R) Core(TM) Ultra 9 275HX, 24 logical processors visible
+Test: -std=c++17 -O2 -Wall -Wextra -Wpedantic -pthread
+Benchmark: -std=c++17 -O3 -DNDEBUG -Wall -Wextra -Wpedantic -pthread
+25180 sequential/concurrent intersection checks passed
+Camera: 12 scene-size combinations, 4096 rays, 5 repeats, 3 algorithms, 0 mismatches
+Focused: 3 scene-size combinations, 4096 rays, 5 repeats, 3 algorithms, 0 mismatches
+Pixel rendering comparison: not performed; renderer not present in base commit.
