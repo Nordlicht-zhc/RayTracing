@@ -1,2 +1,18 @@
 build/
+cmake-build-*/
+*.exe
+*.obj
+*.o
+*.pdb
+*.ilk
+
+# Local IDE settings
+.vs/
+*.user
+
+# Python and rendering caches
+__pycache__/
+*.pyc
+*.pyo
+/ui/.cache/
 *.bmp
