@@ -1,12 +1,16 @@
 # BVH 存储方式对比
 
-两版共享 Hybrid SAH、递归近优先遍历、距离剪枝和物体索引数组。原有构造函数默认使用指针节点，传入 `BVH(SplitMethod::Hybrid, BVHLayout::Linear)` 可直接按先序构建连续数组。线性内部节点的左孩子在下一项，右孩子下标保存在 offset。叶节点复用 offset 表示物体起点，count 为物体数量。线性版采用 32 位下标，按二叉树最多 2N−1 个节点限制场景为至多 2³¹ 个物体。
+当前版本的 Median、SAH 和 Hybrid 均采用线性存储。以下实验来自 [双版本提交 961693b](https://github.com/Nordlicht-zhc/RayTracing/commit/961693b)。
+
+实验中两版共享 Hybrid SAH、递归近优先遍历、距离剪枝和物体索引数组。实验版本的构造函数默认使用指针节点，传入 `BVH(SplitMethod::Hybrid, BVHLayout::Linear)` 可直接按先序构建连续数组。线性内部节点的左孩子在下一项，右孩子下标保存在 offset。叶节点复用 offset 表示物体起点，count 为物体数量。线性版采用 32 位下标，按二叉树最多 2N−1 个节点限制场景为至多 2³¹ 个物体。
 
 ## 复现
 
-在仓库根目录用 PowerShell 执行以下命令。重新运行会更新三份 CSV 文件。
+在仓库根目录用 PowerShell 执行以下命令，在独立工作树中复现实验。当前分支保留原始数据和汇总脚本。
 
 ```powershell
+git worktree add --detach ../RayTracing-layout 961693b
+Set-Location ../RayTracing-layout
 .\build.bat
 .\build\bin\Release\bvh_test.exe
 .\build\bin\Release\scene_generator_test.exe
@@ -15,7 +19,7 @@ python benchmarks/BVHLayoutRender.py
 python benchmarks/BVHLayoutSummary.py
 ```
 
-单次渲染对比可运行以下命令，输出 JSON 中 maxChannelDiff 为最大通道差。
+在该实验工作树中，单次渲染对比可运行以下命令，输出 JSON 中 maxChannelDiff 为最大通道差。
 
 ```powershell
 .\build\bin\Release\raytracer.exe --accel linear --compare --scene uniform --count 10000 --threads 4 --out build/pointer.bmp --out-bvh build/linear.bmp

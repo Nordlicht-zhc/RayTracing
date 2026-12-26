@@ -4,13 +4,10 @@
 namespace rt {
 enum class SplitMethod { Median, SAH, Hybrid };
 
-enum class BVHLayout { Pointer, Linear };
-
 class BVH final : public Accelerator {
 public:
     BVH() = default;
-    explicit BVH(SplitMethod method, BVHLayout layout = BVHLayout::Pointer)
-        : method_(method), layout_(layout) {}
+    explicit BVH(SplitMethod method) : method_(method) {}
     struct Storage {
         std::size_t nodes, nodeBytes, allocatedBytes;
     };
@@ -31,28 +28,18 @@ private:
         std::uint32_t offset, count;
         bool isLeaf() const { return count != 0; }
     };
-    struct Node : BuildRange {
-        std::unique_ptr<Node> left, right;
-
-        bool isLeaf() const { return !left && !right; }
-    };
-
     SplitMethod method_ = SplitMethod::Median;
-    BVHLayout layout_ = BVHLayout::Pointer;
     std::vector<LinearNode> linear_;
     std::shared_ptr<const Scene> scene_;
     std::vector<std::size_t> ids_;
-    std::unique_ptr<Node> root_;
 
-    std::unique_ptr<Node> buildNode(std::size_t begin, std::size_t end,
-                                    const std::vector<AABB>& boxes, int depth);
     void buildLinear(std::size_t, std::size_t, const std::vector<AABB>&, int);
     std::optional<std::size_t> split(BuildRange&, const std::vector<AABB>&, int);
     std::size_t splitMedian(const BuildRange&, const std::vector<AABB>&);
     std::optional<std::size_t> splitSAH(const BuildRange&, const std::vector<AABB>&);
     std::optional<std::size_t> splitExactSAH(const BuildRange&, const std::vector<AABB>&);
     // 调用前已确认射线与当前节点的包围盒相交。
-    template<class T> void traverse(const T&, const Ray&, Interval&, std::optional<Hit>&,
+    void traverse(std::size_t index, const Ray&, Interval&, std::optional<Hit>&,
                   Statistics&) const;
 };
 } // namespace rt

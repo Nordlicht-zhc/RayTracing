@@ -10,13 +10,17 @@ void require(bool ok) {
     if (!ok) throw std::runtime_error("BVH regression check failed");
 }
 
-int runChecks(SplitMethod method, BVHLayout layout = BVHLayout::Pointer) {
-    BVH tree(method, layout);
+int runChecks(SplitMethod method) {
+    BVH tree(method);
     BruteForce reference;
     auto build = [&](const Scene& objects) {
         auto scene = std::make_shared<const Scene>(objects);
         tree.build(scene);
         reference.build(scene);
+        std::size_t nodes = 0;
+        for (const auto& level : tree.boxesByDepth()) nodes += level.size();
+        require(nodes == tree.storage().nodes);
+        require((nodes == 0) == objects.empty());
     };
 
     int checks = 0;
@@ -114,8 +118,6 @@ int runChecks(SplitMethod method, BVHLayout layout = BVHLayout::Pointer) {
 }
 
 int main() {
-    for (auto method : {SplitMethod::Median, SplitMethod::SAH, SplitMethod::Hybrid})
-        std::cout << runChecks(method, BVHLayout::Linear) << " linear checks passed\n";
     std::cout << runChecks(SplitMethod::Median) << " Median checks passed\n";
     std::cout << runChecks(SplitMethod::SAH) << " SAH checks passed\n";
     std::cout << runChecks(SplitMethod::Hybrid) << " Hybrid checks passed\n";

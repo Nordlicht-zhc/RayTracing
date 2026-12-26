@@ -5,7 +5,6 @@
 #include <limits>
 #include <numeric>
 #include <stdexcept>
-#include <type_traits>
 
 namespace rt {
 namespace {
@@ -42,38 +41,27 @@ struct AxisBins {
 } // namespace
 
 BVH::Storage BVH::storage() const {
-    if (layout_ == BVHLayout::Linear)
-        return {linear_.size(), sizeof(LinearNode), linear_.capacity() * sizeof(LinearNode)};
-    auto count = [](auto& self, const Node* n) -> std::size_t {
-        return n ? 1 + self(self, n->left.get()) + self(self, n->right.get()) : 0;
-    };
-    auto size = count(count, root_.get());
-    return {size, sizeof(Node), size * sizeof(Node)};
+    return {linear_.size(), sizeof(LinearNode), linear_.capacity() * sizeof(LinearNode)};
 }
 
 std::vector<std::vector<AABB>> BVH::boxesByDepth() const {
     std::vector<std::vector<AABB>> levels;
-    auto visit = [&](auto& self, const auto& node, std::size_t depth) -> void {
+    auto visit = [&](auto& self, std::size_t index, std::size_t depth) -> void {
+        const auto& node = linear_[index];
         if (levels.size() == depth) levels.emplace_back();
         levels[depth].push_back(node.box);
         if (!node.isLeaf()) {
-            if constexpr (std::is_same_v<std::decay_t<decltype(node)>, LinearNode>) {
-                self(self, *(&node + 1), depth + 1);
-                self(self, linear_[node.offset], depth + 1);
-            } else {
-                self(self, *node.left, depth + 1);
-                self(self, *node.right, depth + 1);
-            }
+            self(self, index + 1, depth + 1);
+            self(self, node.offset, depth + 1);
         }
     };
-    if (root_) visit(visit, *root_, 0);
-    if (!linear_.empty()) visit(visit, linear_.front(), 0);
+    if (!linear_.empty()) visit(visit, 0, 0);
     return levels;
 }
 
 void BVH::build(std::shared_ptr<const Scene> scene) {
     // 二叉树最多有 2N-1 个节点。
-    if (layout_ == BVHLayout::Linear && scene->size() > std::numeric_limits<std::uint32_t>::max() / 2 + 1u)
+    if (scene->size() > std::numeric_limits<std::uint32_t>::max() / 2 + 1u)
         throw std::length_error("Linear BVH exceeds 32-bit index range");
     scene_ = scene;
     ids_.resize(scene_->size());
@@ -82,26 +70,13 @@ void BVH::build(std::shared_ptr<const Scene> scene) {
     std::vector<AABB> boxes;
     boxes.reserve(scene_->size());
     for (const auto& object : *scene_) boxes.push_back(bounds(object));
-    if (layout_ == BVHLayout::Linear) {
-        linear_.clear();
-        linear_.reserve(ids_.size() * 2 / 3 + (ids_.empty() ? 0 : 1));
-        if (!ids_.empty()) buildLinear(0, ids_.size(), boxes, 0);
-        linear_.shrink_to_fit();
-        return;
+    linear_.clear();
+    if (!ids_.empty()) {
+        // 按每叶约 3 个物体估计容量，实际节点数由划分结果决定。
+        linear_.reserve(ids_.size() * 2 / 3 + 1);
+        buildLinear(0, ids_.size(), boxes, 0);
     }
-    root_ = ids_.empty() ? nullptr : buildNode(0, ids_.size(), boxes, 0);
-}
-
-std::unique_ptr<BVH::Node> BVH::buildNode(std::size_t begin, std::size_t end,
-                                          const std::vector<AABB>& boxes, int depth) {
-    auto node = std::make_unique<Node>();
-    node->begin = begin;
-    node->end = end;
-    if (auto mid = split(*node, boxes, depth)) {
-        node->left = buildNode(begin, *mid, boxes, depth + 1);
-        node->right = buildNode(*mid, end, boxes, depth + 1);
-    }
-    return node;
+    linear_.shrink_to_fit();
 }
 
 void BVH::buildLinear(std::size_t begin, std::size_t end,
@@ -257,51 +232,35 @@ std::optional<std::size_t> BVH::splitSAH(const BuildRange& node, const std::vect
 
 std::optional<Hit> BVH::intersect(const Ray& ray, Interval range, Statistics& stats) const {
     std::optional<Hit> best;
-    if (root_ && root_->box.clip(ray, range, stats))
-        traverse(*root_, ray, range, best, stats);
     if (!linear_.empty() && linear_.front().box.clip(ray, range, stats))
-        traverse(linear_.front(), ray, range, best, stats);
+        traverse(0, ray, range, best, stats);
     return best;
 }
 
-template<class T>
-void BVH::traverse(const T& node, const Ray& ray, Interval& range,
+void BVH::traverse(std::size_t index, const Ray& ray, Interval& range,
                    std::optional<Hit>& best, Statistics& stats) const {
     ++stats.nodeVisits;
+    const auto& node = linear_[index];
     if (node.isLeaf()) {
-        std::size_t begin, end;
-        if constexpr (std::is_same_v<T, LinearNode>) {
-            begin = node.offset;
-            end = begin + node.count;
-        } else {
-            begin = node.begin;
-            end = node.end;
-        }
+        const std::size_t begin = node.offset, end = begin + node.count;
         for (std::size_t i = begin; i < end; ++i)
             testObject(*scene_, ids_[i], ray, range, best, stats);
         return;
     }
 
     // 每个子节点只测一次包围盒，先访问射线较早进入的那一侧。
-    const T *first, *second;
-    if constexpr (std::is_same_v<T, LinearNode>) {
-        first = &node + 1;
-        second = &linear_[node.offset];
-    } else {
-        first = node.left.get();
-        second = node.right.get();
-    }
-    auto firstRange = first->box.clip(ray, range, stats);
-    auto secondRange = second->box.clip(ray, range, stats);
+    std::size_t first = index + 1, second = node.offset;
+    auto firstRange = linear_[first].box.clip(ray, range, stats);
+    auto secondRange = linear_[second].box.clip(ray, range, stats);
     if (secondRange && (!firstRange || secondRange->min < firstRange->min)) {
         std::swap(first, second);
         std::swap(firstRange, secondRange);
     }
     if (!firstRange) return;
-    traverse(*first, ray, range, best, stats);
+    traverse(first, ray, range, best, stats);
 
     // 前一棵子树可能已缩短 range.max。等距时仍要检查更小的物体 ID。
     if (secondRange && secondRange->min <= range.max)
-        traverse(*second, ray, range, best, stats);
+        traverse(second, ray, range, best, stats);
 }
 } // namespace rt

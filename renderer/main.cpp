@@ -19,7 +19,6 @@ namespace {
 std::unique_ptr<Accelerator> createAccelerator(const std::string& name) {
     if (name == "bvh") return std::make_unique<BVH>();
     if (name == "sah") return std::make_unique<BVH>(SplitMethod::SAH);
-    if (name == "linear") return std::make_unique<BVH>(SplitMethod::Hybrid, BVHLayout::Linear);
     if (name == "hybrid") return std::make_unique<BVH>(SplitMethod::Hybrid);
     if (name == "brute") return std::make_unique<BruteForce>();
     // 同学 C 接入位置：
@@ -180,7 +179,7 @@ int main(int argc, char* argv[]) {
             probeX = std::stoi(nextStr());
             probeY = std::stoi(nextStr());
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "用法: raytracer [--accel bvh|sah|hybrid|linear|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
+            std::cout << "用法: raytracer [--accel bvh|sah|hybrid|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
                       << "                [--count N] [--width W] [--height H] [--spp 1|4] [--depth D] [--threads T]\n"
                       << "                [--mode shaded|heatmap_nodes|heatmap_tests|normal]\n"
                       << "                [--yaw DEG] [--pitch DEG] [--zoom Z] [--out FILE.bmp]\n"
@@ -228,11 +227,10 @@ int main(int argc, char* argv[]) {
     cfg.threads = threads;
     cfg.mode = parseMode(modeName);
 
-    // 对比顺序为暴力、Median、分桶 SAH、混合 SAH、线性混合 SAH，选择相邻两项。
+    // 对比顺序为暴力、Median、分桶 SAH、混合 SAH，选择相邻两项。
     if (doCompare) {
         const std::string secondName = accelName == "brute" ? "bvh" : accelName;
-        const std::string firstName = secondName == "linear" ? "hybrid" :
-                                      secondName == "hybrid" ? "sah" :
+        const std::string firstName = secondName == "hybrid" ? "sah" :
                                       secondName == "sah" ? "bvh" : "brute";
         auto first = createAccelerator(firstName);
         auto second = createAccelerator(secondName);
