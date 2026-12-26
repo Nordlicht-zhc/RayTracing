@@ -2,7 +2,7 @@
 #include "../core/Accelerator.h"
 
 namespace rt {
-enum class SplitMethod { Median, SAH };
+enum class SplitMethod { Median, SAH, Hybrid };
 
 class BVH final : public Accelerator {
 public:
@@ -31,6 +31,7 @@ private:
                                     const std::vector<AABB>& boxes, int depth);
     std::size_t splitMedian(const Node&, const std::vector<AABB>&);
     std::optional<std::size_t> splitSAH(const Node&, const std::vector<AABB>&);
+    std::optional<std::size_t> splitExactSAH(const Node&, const std::vector<AABB>&);
     // 调用前已确认射线与当前节点的包围盒相交。
     void traverse(const Node&, const Ray&, Interval&, std::optional<Hit>&,
                   Statistics&) const;

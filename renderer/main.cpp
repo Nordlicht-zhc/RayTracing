@@ -19,6 +19,7 @@ namespace {
 std::unique_ptr<Accelerator> createAccelerator(const std::string& name) {
     if (name == "bvh") return std::make_unique<BVH>();
     if (name == "sah") return std::make_unique<BVH>(SplitMethod::SAH);
+    if (name == "hybrid") return std::make_unique<BVH>(SplitMethod::Hybrid);
     if (name == "brute") return std::make_unique<BruteForce>();
     // 同学 C 接入位置：
     // if (name == "kdtree") return std::make_unique<KDTree>();
@@ -178,7 +179,7 @@ int main(int argc, char* argv[]) {
             probeX = std::stoi(nextStr());
             probeY = std::stoi(nextStr());
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "用法: raytracer [--accel bvh|sah|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
+            std::cout << "用法: raytracer [--accel bvh|sah|hybrid|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
                       << "                [--count N] [--width W] [--height H] [--spp 1|4] [--depth D] [--threads T]\n"
                       << "                [--mode shaded|heatmap_nodes|heatmap_tests|normal]\n"
                       << "                [--yaw DEG] [--pitch DEG] [--zoom Z] [--out FILE.bmp]\n"
@@ -226,11 +227,14 @@ int main(int argc, char* argv[]) {
     cfg.threads = threads;
     cfg.mode = parseMode(modeName);
 
-    // --compare 默认比较暴力与中位数，搭配 --accel sah 则比较两种 BVH。
+    // 对比顺序为暴力、Median、分桶 SAH、混合 SAH，选择相邻两项。
     if (doCompare) {
-        const bool compareSAH = accelName == "sah";
-        auto first = createAccelerator(compareSAH ? "bvh" : "brute");
-        auto second = createAccelerator(compareSAH ? "sah" : "bvh");
+        const std::string secondName = accelName == "brute" ? "bvh" : accelName;
+        const std::string firstName = secondName == "hybrid" ? "sah" :
+                                      secondName == "sah" ? "bvh" : "brute";
+        auto first = createAccelerator(firstName);
+        auto second = createAccelerator(secondName);
+        if (!second) return 1;
         auto baseline = renderScene(scene, camera, *first, cfg);
         auto candidate = renderScene(scene, camera, *second, cfg);
         int diff = maxChannelDiff(baseline.rgb, candidate.rgb);
@@ -251,9 +255,9 @@ int main(int argc, char* argv[]) {
            << "\"maxChannelDiff\":" << diff << ","
            << "\"renderSpeedup\":" << speedup << ","
            << "\"primitiveTestReduction\":" << primRatio << ","
-           << (compareSAH ? "\"bvh\":" : "\"brute\":");
+           << "\"" << firstName << "\":";
         writeStatsJson(ss, baseline);
-        ss << (compareSAH ? ",\"sah\":" : ",\"bvh\":");
+        ss << ",\"" << secondName << "\":";
         writeStatsJson(ss, candidate);
         ss << "}";
         emitJson(jsonPath, ss.str());

@@ -212,7 +212,7 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         return args
 
     def handle_render(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "sah", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), {"bvh", "sah", "hybrid", "brute"}, "bvh")
         out_name = "latest_render.bmp"
         out_path = CACHE_DIR / out_name
         args = ["--accel", accel, *self.common_args(body), "--out", str(out_path)]
@@ -225,7 +225,8 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_compare(self, body: dict) -> None:
-        first, second = ("bvh", "sah") if body.get("pair") == "sah" else ("brute", "bvh")
+        second = safe_choice(body.get("pair"), {"bvh", "sah", "hybrid"}, "bvh")
+        first = {"bvh": "brute", "sah": "bvh", "hybrid": "sah"}[second]
         args = [
             "--compare", "--accel", second,
             *self.common_args(body),
@@ -243,7 +244,7 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_probe(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "sah", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), {"bvh", "sah", "hybrid", "brute"}, "bvh")
         width = safe_int(body.get("width"), 640, 128, 1600)
         height = safe_int(body.get("height"), 480, 96, 1080)
         x = safe_int(body.get("x"), width // 2, 0, width - 1)

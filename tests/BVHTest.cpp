@@ -82,18 +82,32 @@ int runChecks(SplitMethod method) {
     auto levels = tree.boxesByDepth();
     require(levels.size() >= 2 && levels[1].size() == 2);
     auto gap = check({{50, 0, -2}, {0, 0, 1}});
-    if (method == SplitMethod::SAH) {
+    if (method != SplitMethod::Median) {
         require(levels[1][0].high.x == 7.5 && levels[1][1].low.x == 99.5);
         require(gap.primitiveTests == 0);
     } else {
         require(gap.primitiveTests == 4);
     }
     build(Scene(8, Sphere{{0, 0, 3}, 1}));
-    if (method == SplitMethod::SAH) require(tree.boxesByDepth().size() == 1);
+    if (method != SplitMethod::Median) require(tree.boxesByDepth().size() == 1);
     check(forward);
     build(Scene(32, Sphere{{0, 0, 3}, 1}));
     require(tree.boxesByDepth().size() > 1);
     check(forward);
+    // 61 和 66 落在同一个桶。20 个物体时使用精确枚举，21 个时改用分桶。
+    Scene boundaryCase;
+    for (double x : {0, 48, 59, 61, 61, 66, 66, 76, 82, 120})
+        boundaryCase.insert(boundaryCase.end(), 2, Sphere{{x, 0, 0}, 0.5});
+    build(boundaryCase);
+    if (method != SplitMethod::Median)
+        require((tree.boxesByDepth().at(1).at(0).high.x == 61.5) ==
+                (method == SplitMethod::Hybrid));
+    check({{66, 0, -2}, {0, 0, 1}});
+    boundaryCase.push_back(Sphere{{120, 0, 0}, 0.5});
+    build(boundaryCase);
+    if (method == SplitMethod::Hybrid)
+        require(tree.boxesByDepth().at(1).at(0).high.x != 61.5);
+    check({{61, 0, -2}, {0, 0, 1}});
     build({});
     check(forward);
     return checks;
@@ -102,4 +116,5 @@ int runChecks(SplitMethod method) {
 int main() {
     std::cout << runChecks(SplitMethod::Median) << " Median checks passed\n";
     std::cout << runChecks(SplitMethod::SAH) << " SAH checks passed\n";
+    std::cout << runChecks(SplitMethod::Hybrid) << " Hybrid checks passed\n";
 }

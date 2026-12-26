@@ -8,6 +8,8 @@
 namespace rt {
 namespace {
 constexpr int bucketCount = 12;
+constexpr std::size_t exactThreshold = 20;
+constexpr std::size_t maxSAHLeaf = 16;
 
 double area(const AABB& box) {
     Vec3 d = box.high - box.low;
@@ -74,8 +76,9 @@ std::unique_ptr<BVH::Node> BVH::buildNode(std::size_t begin, std::size_t end,
     if (end - begin <= 4 || depth >= 64) return node;
 
     std::size_t mid;
-    if (method_ == SplitMethod::SAH) {
-        auto split = splitSAH(*node, boxes);
+    if (method_ != SplitMethod::Median) {
+        const bool exact = method_ == SplitMethod::Hybrid && end - begin <= exactThreshold;
+        auto split = exact ? splitExactSAH(*node, boxes) : splitSAH(*node, boxes);
         if (!split) return node;
         mid = *split;
     } else {
@@ -100,6 +103,57 @@ std::size_t BVH::splitMedian(const Node& node, const std::vector<AABB>& boxes) {
     std::nth_element(ids_.begin() + begin, ids_.begin() + mid, ids_.begin() + end,
                      [&](std::size_t a, std::size_t b) { return center(a) < center(b); });
     return mid;
+}
+
+// 混合策略的小节点直接枚举不同中心坐标之间的所有切分点。
+std::optional<std::size_t> BVH::splitExactSAH(const Node& node, const std::vector<AABB>& boxes) {
+    struct Entry {
+        std::size_t id;
+        Vec3 center;
+    };
+    const auto count = node.end - node.begin;
+    const double parentArea = area(node.box);
+    std::array<Entry, exactThreshold> order;
+    std::array<double, exactThreshold> suffixCost;
+    for (std::size_t i = 0; i < count; ++i) {
+        auto id = ids_[node.begin + i];
+        order[i] = {id, boxes[id].low * 0.5 + boxes[id].high * 0.5};
+    }
+
+    double bestCost = std::numeric_limits<double>::infinity();
+    int bestAxis = -1;
+    double bestCut = 0;
+    for (int axis = 0; axis < 3 && parentArea > 0; ++axis) {
+        std::sort(order.begin(), order.begin() + count, [axis](const Entry& a, const Entry& b) {
+            return a.center[axis] < b.center[axis];
+        });
+        if (order[0].center[axis] == order[count - 1].center[axis]) continue;
+
+        // 右侧只需缓存表面积与物体数的乘积，左侧边扫描边合并。
+        Bucket right;
+        for (auto i = count - 1; i > 0; --i) {
+            right.add(boxes[order[i].id]);
+            suffixCost[i] = area(right.box) * right.count;
+        }
+        Bucket left;
+        for (std::size_t i = 1; i < count; ++i) {
+            left.add(boxes[order[i - 1].id]);
+            if (order[i - 1].center[axis] == order[i].center[axis]) continue;
+            double cost = 1 + (area(left.box) * left.count + suffixCost[i]) / parentArea;
+            if (cost < bestCost) {
+                bestCost = cost;
+                bestAxis = axis;
+                bestCut = order[i].center[axis];
+            }
+        }
+    }
+    if (bestCost >= count && count <= maxSAHLeaf) return std::nullopt;
+    if (bestAxis < 0) return splitMedian(node, boxes);
+    auto mid = std::partition(ids_.begin() + node.begin, ids_.begin() + node.end,
+        [&](std::size_t id) {
+            return boxes[id].low[bestAxis] * 0.5 + boxes[id].high[bestAxis] * 0.5 < bestCut;
+        });
+    return mid - ids_.begin();
 }
 
 std::optional<std::size_t> BVH::splitSAH(const Node& node, const std::vector<AABB>& boxes) {
@@ -150,7 +204,7 @@ std::optional<std::size_t> BVH::splitSAH(const Node& node, const std::vector<AAB
 
     // 不值得再分时可保留至多 16 个物体。更大的退化节点按中位数拆分。
     const auto count = node.end - node.begin;
-    if (bestCost >= count && count <= 16) return std::nullopt;
+    if (bestCost >= count && count <= maxSAHLeaf) return std::nullopt;
     if (bestCut < 0) return splitMedian(node, boxes);
     auto mid = std::partition(ids_.begin() + node.begin, ids_.begin() + node.end,
         [&](std::size_t id) { return bestBins.index(center(id)) <= bestCut; });
