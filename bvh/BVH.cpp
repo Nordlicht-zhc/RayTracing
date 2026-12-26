@@ -4,6 +4,8 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <stdexcept>
+#include <type_traits>
 
 namespace rt {
 namespace {
@@ -39,21 +41,40 @@ struct AxisBins {
 };
 } // namespace
 
+BVH::Storage BVH::storage() const {
+    if (layout_ == BVHLayout::Linear)
+        return {linear_.size(), sizeof(LinearNode), linear_.capacity() * sizeof(LinearNode)};
+    auto count = [](auto& self, const Node* n) -> std::size_t {
+        return n ? 1 + self(self, n->left.get()) + self(self, n->right.get()) : 0;
+    };
+    auto size = count(count, root_.get());
+    return {size, sizeof(Node), size * sizeof(Node)};
+}
+
 std::vector<std::vector<AABB>> BVH::boxesByDepth() const {
     std::vector<std::vector<AABB>> levels;
-    auto visit = [&](auto& self, const Node& node, std::size_t depth) -> void {
+    auto visit = [&](auto& self, const auto& node, std::size_t depth) -> void {
         if (levels.size() == depth) levels.emplace_back();
         levels[depth].push_back(node.box);
         if (!node.isLeaf()) {
-            self(self, *node.left, depth + 1);
-            self(self, *node.right, depth + 1);
+            if constexpr (std::is_same_v<std::decay_t<decltype(node)>, LinearNode>) {
+                self(self, *(&node + 1), depth + 1);
+                self(self, linear_[node.offset], depth + 1);
+            } else {
+                self(self, *node.left, depth + 1);
+                self(self, *node.right, depth + 1);
+            }
         }
     };
     if (root_) visit(visit, *root_, 0);
+    if (!linear_.empty()) visit(visit, linear_.front(), 0);
     return levels;
 }
 
 void BVH::build(std::shared_ptr<const Scene> scene) {
+    // 二叉树最多有 2N-1 个节点。
+    if (layout_ == BVHLayout::Linear && scene->size() > std::numeric_limits<std::uint32_t>::max() / 2 + 1u)
+        throw std::length_error("Linear BVH exceeds 32-bit index range");
     scene_ = scene;
     ids_.resize(scene_->size());
     std::iota(ids_.begin(), ids_.end(), std::size_t{0});
@@ -61,6 +82,13 @@ void BVH::build(std::shared_ptr<const Scene> scene) {
     std::vector<AABB> boxes;
     boxes.reserve(scene_->size());
     for (const auto& object : *scene_) boxes.push_back(bounds(object));
+    if (layout_ == BVHLayout::Linear) {
+        linear_.clear();
+        linear_.reserve(ids_.size() * 2 / 3 + (ids_.empty() ? 0 : 1));
+        if (!ids_.empty()) buildLinear(0, ids_.size(), boxes, 0);
+        linear_.shrink_to_fit();
+        return;
+    }
     root_ = ids_.empty() ? nullptr : buildNode(0, ids_.size(), boxes, 0);
 }
 
@@ -69,27 +97,43 @@ std::unique_ptr<BVH::Node> BVH::buildNode(std::size_t begin, std::size_t end,
     auto node = std::make_unique<Node>();
     node->begin = begin;
     node->end = end;
-    node->box = boxes[ids_[begin]];
-    for (std::size_t i = begin + 1; i < end; ++i)
-        node->box.expand(boxes[ids_[i]]);
-
-    if (end - begin <= 4 || depth >= 64) return node;
-
-    std::size_t mid;
-    if (method_ != SplitMethod::Median) {
-        const bool exact = method_ == SplitMethod::Hybrid && end - begin <= exactThreshold;
-        auto split = exact ? splitExactSAH(*node, boxes) : splitSAH(*node, boxes);
-        if (!split) return node;
-        mid = *split;
-    } else {
-        mid = splitMedian(*node, boxes);
+    if (auto mid = split(*node, boxes, depth)) {
+        node->left = buildNode(begin, *mid, boxes, depth + 1);
+        node->right = buildNode(*mid, end, boxes, depth + 1);
     }
-    node->left = buildNode(begin, mid, boxes, depth + 1);
-    node->right = buildNode(mid, end, boxes, depth + 1);
     return node;
 }
 
-std::size_t BVH::splitMedian(const Node& node, const std::vector<AABB>& boxes) {
+void BVH::buildLinear(std::size_t begin, std::size_t end,
+                      const std::vector<AABB>& boxes, int depth) {
+    BuildRange range{{}, begin, end};
+    auto mid = split(range, boxes, depth);
+    if (!mid) {
+        linear_.push_back({range.box, static_cast<std::uint32_t>(begin),
+                           static_cast<std::uint32_t>(end - begin)});
+        return;
+    }
+    // 递归期间 vector 可能扩容，只保留下标。
+    auto index = linear_.size();
+    linear_.push_back({range.box, 0, 0});
+    buildLinear(begin, *mid, boxes, depth + 1);
+    linear_[index].offset = static_cast<std::uint32_t>(linear_.size());
+    buildLinear(*mid, end, boxes, depth + 1);
+}
+
+std::optional<std::size_t> BVH::split(BuildRange& node, const std::vector<AABB>& boxes, int depth) {
+    const auto begin = node.begin, end = node.end;
+    node.box = boxes[ids_[begin]];
+    for (std::size_t i = begin + 1; i < end; ++i)
+        node.box.expand(boxes[ids_[i]]);
+    if (end - begin <= 4 || depth >= 64) return std::nullopt;
+    if (method_ == SplitMethod::Median) return splitMedian(node, boxes);
+    if (method_ == SplitMethod::Hybrid && end - begin <= exactThreshold)
+        return splitExactSAH(node, boxes);
+    return splitSAH(node, boxes);
+}
+
+std::size_t BVH::splitMedian(const BuildRange& node, const std::vector<AABB>& boxes) {
     const auto begin = node.begin, end = node.end;
     // 基础划分：沿包围盒最长轴，按物体包围盒中心的中位数分组。
     Vec3 extent = node.box.high - node.box.low;
@@ -106,7 +150,7 @@ std::size_t BVH::splitMedian(const Node& node, const std::vector<AABB>& boxes) {
 }
 
 // 混合策略的小节点直接枚举不同中心坐标之间的所有切分点。
-std::optional<std::size_t> BVH::splitExactSAH(const Node& node, const std::vector<AABB>& boxes) {
+std::optional<std::size_t> BVH::splitExactSAH(const BuildRange& node, const std::vector<AABB>& boxes) {
     struct Entry {
         std::size_t id;
         Vec3 center;
@@ -156,7 +200,7 @@ std::optional<std::size_t> BVH::splitExactSAH(const Node& node, const std::vecto
     return mid - ids_.begin();
 }
 
-std::optional<std::size_t> BVH::splitSAH(const Node& node, const std::vector<AABB>& boxes) {
+std::optional<std::size_t> BVH::splitSAH(const BuildRange& node, const std::vector<AABB>& boxes) {
     auto center = [&](std::size_t id) {
         return boxes[id].low * 0.5 + boxes[id].high * 0.5;
     };
@@ -215,21 +259,38 @@ std::optional<Hit> BVH::intersect(const Ray& ray, Interval range, Statistics& st
     std::optional<Hit> best;
     if (root_ && root_->box.clip(ray, range, stats))
         traverse(*root_, ray, range, best, stats);
+    if (!linear_.empty() && linear_.front().box.clip(ray, range, stats))
+        traverse(linear_.front(), ray, range, best, stats);
     return best;
 }
 
-void BVH::traverse(const Node& node, const Ray& ray, Interval& range,
+template<class T>
+void BVH::traverse(const T& node, const Ray& ray, Interval& range,
                    std::optional<Hit>& best, Statistics& stats) const {
     ++stats.nodeVisits;
     if (node.isLeaf()) {
-        for (std::size_t i = node.begin; i < node.end; ++i)
+        std::size_t begin, end;
+        if constexpr (std::is_same_v<T, LinearNode>) {
+            begin = node.offset;
+            end = begin + node.count;
+        } else {
+            begin = node.begin;
+            end = node.end;
+        }
+        for (std::size_t i = begin; i < end; ++i)
             testObject(*scene_, ids_[i], ray, range, best, stats);
         return;
     }
 
     // 每个子节点只测一次包围盒，先访问射线较早进入的那一侧。
-    const Node* first = node.left.get();
-    const Node* second = node.right.get();
+    const T *first, *second;
+    if constexpr (std::is_same_v<T, LinearNode>) {
+        first = &node + 1;
+        second = &linear_[node.offset];
+    } else {
+        first = node.left.get();
+        second = node.right.get();
+    }
     auto firstRange = first->box.clip(ray, range, stats);
     auto secondRange = second->box.clip(ray, range, stats);
     if (secondRange && (!firstRange || secondRange->min < firstRange->min)) {

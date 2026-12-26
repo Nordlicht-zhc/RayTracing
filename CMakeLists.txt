@@ -48,3 +48,10 @@ add_executable(scene_generator_test
     tests/SceneGeneratorTest.cpp
 )
 target_include_directories(scene_generator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(bvh_layout_benchmark
+    core/Accelerator.cpp
+    bvh/BVH.cpp
+    scene/SceneGenerator.cpp
+    benchmarks/BVHLayoutBenchmark.cpp
+)
