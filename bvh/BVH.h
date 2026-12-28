@@ -39,7 +39,8 @@ private:
     std::optional<std::size_t> splitSAH(const BuildRange&, const std::vector<AABB>&);
     std::optional<std::size_t> splitExactSAH(const BuildRange&, const std::vector<AABB>&);
     // 调用前已确认射线与当前节点的包围盒相交。
+    template<class Clip>
     void traverse(std::size_t index, const Ray&, Interval&, std::optional<Hit>&,
-                  Statistics&) const;
+                  Statistics&, const Clip&) const;
 };
 } // namespace rt

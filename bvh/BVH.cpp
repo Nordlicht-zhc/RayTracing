@@ -232,13 +232,21 @@ std::optional<std::size_t> BVH::splitSAH(const BuildRange& node, const std::vect
 
 std::optional<Hit> BVH::intersect(const Ray& ray, Interval range, Statistics& stats) const {
     std::optional<Hit> best;
-    if (!linear_.empty() && linear_.front().box.clip(ray, range, stats))
-        traverse(0, ray, range, best, stats);
+    // 大量射线只检测根盒。先排除未命中的射线，再准备子树遍历数据。
+    if (linear_.empty() || !linear_.front().box.clip(ray, range, stats)) return best;
+    if (auto prepared = BoxRay::prepare(ray)) {
+        auto clip = [&](const AABB& box) { return box.clipPrepared(*prepared, range, stats); };
+        traverse(0, ray, range, best, stats, clip);
+    } else {
+        auto clip = [&](const AABB& box) { return box.clip(ray, range, stats); };
+        traverse(0, ray, range, best, stats, clip);
+    }
     return best;
 }
 
+template<class Clip>
 void BVH::traverse(std::size_t index, const Ray& ray, Interval& range,
-                   std::optional<Hit>& best, Statistics& stats) const {
+                   std::optional<Hit>& best, Statistics& stats, const Clip& clip) const {
     ++stats.nodeVisits;
     const auto& node = linear_[index];
     if (node.isLeaf()) {
@@ -250,17 +258,17 @@ void BVH::traverse(std::size_t index, const Ray& ray, Interval& range,
 
     // 每个子节点只测一次包围盒，先访问射线较早进入的那一侧。
     std::size_t first = index + 1, second = node.offset;
-    auto firstRange = linear_[first].box.clip(ray, range, stats);
-    auto secondRange = linear_[second].box.clip(ray, range, stats);
+    auto firstRange = clip(linear_[first].box);
+    auto secondRange = clip(linear_[second].box);
     if (secondRange && (!firstRange || secondRange->min < firstRange->min)) {
         std::swap(first, second);
         std::swap(firstRange, secondRange);
     }
     if (!firstRange) return;
-    traverse(first, ray, range, best, stats);
+    traverse(first, ray, range, best, stats, clip);
 
     // 前一棵子树可能已缩短 range.max。等距时仍要检查更小的物体 ID。
     if (secondRange && secondRange->min <= range.max)
-        traverse(second, ray, range, best, stats);
+        traverse(second, ray, range, best, stats, clip);
 }
 } // namespace rt

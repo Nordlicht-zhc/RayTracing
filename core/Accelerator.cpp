@@ -21,6 +21,19 @@ AABB bounds(const Primitive& object) {
     return box;
 }
 
+std::optional<BoxRay> BoxRay::prepare(const Ray& ray) {
+    const Vec3 d = ray.direction;
+    auto safe = [](double x) {
+        constexpr double smallest = std::numeric_limits<double>::min();
+        return std::abs(x) >= smallest && std::abs(x) <= 1.0 / smallest;
+    };
+    if (!safe(d.x) || !safe(d.y) || !safe(d.z)) return std::nullopt;
+    const Vec3 o = ray.origin;
+    auto scale = [](double x) { return std::max(1.0, std::abs(x)); };
+    return BoxRay{o, {1.0 / d.x, 1.0 / d.y, 1.0 / d.z},
+                  {scale(o.x), scale(o.y), scale(o.z)}};
+}
+
 std::optional<Interval> AABB::clip(const Ray& ray, Interval range, Statistics& stats) const {
     ++stats.boxTests;
     if (range.min > range.max) return std::nullopt;
@@ -41,6 +54,24 @@ std::optional<Interval> AABB::clip(const Ray& ray, Interval range, Statistics& s
         range.max = std::min(range.max, exit);
         if (range.min > range.max) return std::nullopt;
     }
+    return range;
+}
+
+std::optional<Interval> AABB::clipPrepared(const BoxRay& ray, Interval range, Statistics& stats) const {
+    ++stats.boxTests;
+    // 与 clip 使用相同的容差。显式访问三个分量，避免循环中的轴索引判断。
+    auto slab = [&](double a, double b, double o, double inv, double scale) {
+        constexpr double tolerance = 8 * std::numeric_limits<double>::epsilon();
+        const double t0 = (a - tolerance * std::max(scale, std::abs(a)) - o) * inv;
+        const double t1 = (b + tolerance * std::max(scale, std::abs(b)) - o) * inv;
+        range.min = std::max(range.min, std::min(t0, t1));
+        range.max = std::min(range.max, std::max(t0, t1));
+        return range.min <= range.max;
+    };
+    if (!slab(low.x, high.x, ray.origin.x, ray.inverse.x, ray.scale.x) ||
+        !slab(low.y, high.y, ray.origin.y, ray.inverse.y, ray.scale.y) ||
+        !slab(low.z, high.z, ray.origin.z, ray.inverse.z, ray.scale.z))
+        return std::nullopt;
     return range;
 }
 

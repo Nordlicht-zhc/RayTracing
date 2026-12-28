@@ -26,6 +26,12 @@ struct Ray {
     Vec3 at(double t) const { return origin + direction * t; }
 };
 
+// 仅用于包围盒求交。平行轴或倒数超出正常浮点范围时使用原射线。
+struct BoxRay {
+    Vec3 origin, inverse, scale;
+    static std::optional<BoxRay> prepare(const Ray&);
+};
+
 struct Interval {
     double min = 1e-6;
     double max = std::numeric_limits<double>::infinity();
@@ -54,6 +60,7 @@ struct AABB {
     Vec3 low, high;
     void expand(const AABB& other);
     std::optional<Interval> clip(const Ray&, Interval, Statistics&) const;
+    std::optional<Interval> clipPrepared(const BoxRay&, Interval, Statistics&) const;
 };
 
 AABB bounds(const Primitive&);

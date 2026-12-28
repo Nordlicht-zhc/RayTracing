@@ -66,6 +66,30 @@ int runChecks(SplitMethod method) {
     check(boundary, {0, std::nextafter(t, 0.0)});
     check(boundary, {std::nextafter(t, 1.0), 1});
 
+    // 非平行射线也要保留零厚度包围盒上的闭区间命中。
+    Scene layers;
+    for (int i = 0; i < 8; ++i) {
+        const double z = 0.1 + i * 2.0;
+        layers.push_back(Triangle{{0, 0, z}, {3, 0, z}, {0, 1, z}});
+    }
+    build(layers);
+    Ray oblique{{0.5, 0.25, 0}, {-0.3, 0.2, 0.7}};
+    require(BoxRay::prepare(oblique).has_value());
+    const double edge = reference.intersect(oblique, {}, stats).value().t;
+    require(check(oblique, {edge, edge}).boxTests >= 3);
+    check(oblique, {0, std::nextafter(edge, 0.0)});
+    check(oblique, {std::nextafter(edge, 1.0), 1});
+    check({{0.5, 0.25, 1}, {0.01, -0.02, -0.7}});
+    require(!BoxRay::prepare({{}, {1, 1, std::numeric_limits<double>::max()}}));
+    for (double dx : {0.0, -0.0, std::numeric_limits<double>::denorm_min(),
+                      -std::numeric_limits<double>::denorm_min()}) {
+        Ray parallel{{0.5, 0.25, 0}, {dx, 0.2, 0.7}};
+        require(!BoxRay::prepare(parallel));
+        check(parallel);
+        parallel.origin.x = -1;
+        check(parallel);
+    }
+
     std::mt19937 rng(42);
     std::uniform_real_distribution<double> coord(-10, 10);
     auto point = [&]() { return Vec3{coord(rng), coord(rng), coord(rng)}; };
