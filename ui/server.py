@@ -19,6 +19,17 @@ UI_DIR = ROOT_DIR / "ui"
 CACHE_DIR = UI_DIR / ".cache"
 CACHE_DIR.mkdir(parents=True, exist_ok=True)
 _render_lock = threading.Lock()
+ALGORITHMS = ("brute", "bvh", "sah", "hybrid", "kdtree")
+COMPARISONS = {
+    "all": ALGORITHMS,
+    "bvh": ("brute", "bvh"),
+    "sah": ("bvh", "sah"),
+    "hybrid": ("sah", "hybrid"),
+    "kdtree": ("brute", "kdtree"),
+    "median-kd": ("bvh", "kdtree"),
+    "sah-kd": ("sah", "kdtree"),
+    "hybrid-kd": ("hybrid", "kdtree"),
+}
 
 
 def find_raytracer_exe() -> Path | None:
@@ -53,7 +64,7 @@ def safe_float(val, default: float, lo: float, hi: float) -> float:
     return max(lo, min(hi, num))
 
 
-def safe_choice(val, allowed: set[str], default: str) -> str:
+def safe_choice(val, allowed: set[str] | tuple[str, ...], default: str) -> str:
     return val if isinstance(val, str) and val in allowed else default
 
 
@@ -212,7 +223,7 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         return args
 
     def handle_render(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "sah", "hybrid", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), ALGORITHMS, "bvh")
         out_name = "latest_render.bmp"
         out_path = CACHE_DIR / out_name
         args = ["--accel", accel, *self.common_args(body), "--out", str(out_path)]
@@ -225,26 +236,34 @@ class RayTracerHandler(BaseHTTPRequestHandler):
         self.send_json(200, data)
 
     def handle_compare(self, body: dict) -> None:
-        second = safe_choice(body.get("pair"), {"bvh", "sah", "hybrid"}, "bvh")
-        first = {"bvh": "brute", "sah": "bvh", "hybrid": "sah"}[second]
-        args = [
-            "--compare", "--accel", second,
-            *self.common_args(body),
-            "--out", str(CACHE_DIR / f"compare_{first}.bmp"),
-            "--out-bvh", str(CACHE_DIR / f"compare_{second}.bmp"),
-        ]
+        pair = safe_choice(body.get("pair"), tuple(COMPARISONS), "bvh")
+        names = COMPARISONS[pair]
+        args = self.common_args(body)
+        if pair == "all":
+            args += ["--compare-all", "--out", str(CACHE_DIR / "compare_")]
+        else:
+            first, second = names
+            args += [
+                "--compare", "--baseline", first, "--accel", second,
+                "--out", str(CACHE_DIR / f"compare_{first}.bmp"),
+                "--out-bvh", str(CACHE_DIR / f"compare_{second}.bmp"),
+            ]
         with _render_lock:
-            ok, data = run_raytracer(args, timeout_sec=180)
+            ok, data = run_raytracer(args, timeout_sec=300 if "brute" in names else 180)
         if not ok:
             self.send_json(500, {"error": data})
             return
+        if any(name not in data for name in names):
+            self.send_json(500, {"error": "当前渲染器版本过旧，请运行 build.bat 重新编译。"})
+            return
         stamp = int(time.time() * 1000)
-        for name in (first, second):
+        data["algorithms"] = names
+        for name in names:
             data[name + "ImageUrl"] = f"/cache/compare_{name}.bmp?t={stamp}"
         self.send_json(200, data)
 
     def handle_probe(self, body: dict) -> None:
-        accel = safe_choice(body.get("accel"), {"bvh", "sah", "hybrid", "brute"}, "bvh")
+        accel = safe_choice(body.get("accel"), ALGORITHMS, "bvh")
         width = safe_int(body.get("width"), 640, 128, 1600)
         height = safe_int(body.get("height"), 480, 96, 1080)
         x = safe_int(body.get("x"), width // 2, 0, width - 1)

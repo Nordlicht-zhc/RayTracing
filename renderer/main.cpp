@@ -1,6 +1,7 @@
 #include "../bvh/BVH.h"
-// 同学 C 上传 KDTree 后，只需取消下面 1 行注释，并在 createAccelerator 中打开分支即可：
-// #include "../kdtree/KDTree.h"
+#include "../kdtree/KDTree.h"
+#include <vector>
+#include <utility>
 
 #include "ImageWriter.h"
 #include "RayTracer.h"
@@ -21,8 +22,7 @@ std::unique_ptr<Accelerator> createAccelerator(const std::string& name) {
     if (name == "sah") return std::make_unique<BVH>(SplitMethod::SAH);
     if (name == "hybrid") return std::make_unique<BVH>(SplitMethod::Hybrid);
     if (name == "brute") return std::make_unique<BruteForce>();
-    // 同学 C 接入位置：
-    // if (name == "kdtree") return std::make_unique<KDTree>();
+    if (name == "kdtree") return std::make_unique<KDTree>();
     return nullptr;
 }
 
@@ -148,7 +148,8 @@ int main(int argc, char* argv[]) {
     std::string jsonPath;
     bool hasYaw = false, hasPitch = false;
     double yawDeg = 0.0, pitchDeg = 0.0, zoom = 1.0;
-    bool doCompare = false;
+    bool doCompare = false, compareAll = false;
+    std::string baselineName;
     bool doProbe = false;
     int probeX = 0, probeY = 0;
 
@@ -173,17 +174,19 @@ int main(int argc, char* argv[]) {
         else if (arg == "--yaw") { yawDeg = std::stod(nextStr()); hasYaw = true; }
         else if (arg == "--pitch") { pitchDeg = std::stod(nextStr()); hasPitch = true; }
         else if (arg == "--zoom") zoom = std::stod(nextStr());
+        else if (arg == "--compare-all") compareAll = true;
+        else if (arg == "--baseline") baselineName = nextStr();
         else if (arg == "--compare") doCompare = true;
         else if (arg == "--probe") {
             doProbe = true;
             probeX = std::stoi(nextStr());
             probeY = std::stoi(nextStr());
         } else if (arg == "--help" || arg == "-h") {
-            std::cout << "用法: raytracer [--accel bvh|sah|hybrid|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
+            std::cout << "用法: raytracer [--accel bvh|sah|hybrid|kdtree|brute] [--scene showcase|uniform|clustered|grid|overlapping]\n"
                       << "                [--count N] [--width W] [--height H] [--spp 1|4] [--depth D] [--threads T]\n"
                       << "                [--mode shaded|heatmap_nodes|heatmap_tests|normal]\n"
                       << "                [--yaw DEG] [--pitch DEG] [--zoom Z] [--out FILE.bmp]\n"
-                      << "                [--compare] [--probe X Y] [--json FILE.json]\n";
+                      << "                [--compare [--baseline NAME] | --compare-all] [--probe X Y] [--json FILE.json]\n";
             return 0;
         }
     }
@@ -227,39 +230,48 @@ int main(int argc, char* argv[]) {
     cfg.threads = threads;
     cfg.mode = parseMode(modeName);
 
-    // 对比顺序为暴力、Median、分桶 SAH、混合 SAH，选择相邻两项。
-    if (doCompare) {
-        const std::string secondName = accelName == "brute" ? "bvh" : accelName;
-        const std::string firstName = secondName == "hybrid" ? "sah" :
-                                      secondName == "sah" ? "bvh" : "brute";
-        auto first = createAccelerator(firstName);
-        auto second = createAccelerator(secondName);
-        if (!second) return 1;
-        auto baseline = renderScene(scene, camera, *first, cfg);
-        auto candidate = renderScene(scene, camera, *second, cfg);
-        int diff = maxChannelDiff(baseline.rgb, candidate.rgb);
-
-        if (!outPath.empty()) writeBMP(outPath, baseline.width, baseline.height, baseline.rgb);
-        if (!outBvhPath.empty()) writeBMP(outBvhPath, candidate.width, candidate.height, candidate.rgb);
-
-        double speedup = (candidate.renderMs > 1e-6) ? (baseline.renderMs / candidate.renderMs) : 0.0;
-        double primRatio = (candidate.stats.primitiveTests > 0)
-            ? static_cast<double>(baseline.stats.primitiveTests) / candidate.stats.primitiveTests
-            : 0.0;
+    // 共用场景、相机和线程配置，逐一渲染，避免多个算法争用 CPU。
+    if (doCompare || compareAll) {
+        std::vector<std::string> names;
+        if (compareAll) {
+            names = {"brute", "bvh", "sah", "hybrid", "kdtree"};
+        } else {
+            const std::string second = accelName == "brute" ? "bvh" : accelName;
+            if (baselineName.empty())
+                baselineName = second == "hybrid" ? "sah" : second == "sah" ? "bvh" : "brute";
+            if (baselineName == second) return 1;
+            names = {baselineName, second};
+        }
 
         std::ostringstream ss;
         ss << std::fixed << std::setprecision(3);
-        ss << "{"
-           << "\"scene\":\"" << jsonEscape(sceneName) << "\","
-           << "\"objectCount\":" << scene.geometry->size() << ","
-           << "\"maxChannelDiff\":" << diff << ","
-           << "\"renderSpeedup\":" << speedup << ","
-           << "\"primitiveTestReduction\":" << primRatio << ","
-           << "\"" << firstName << "\":";
-        writeStatsJson(ss, baseline);
-        ss << ",\"" << secondName << "\":";
-        writeStatsJson(ss, candidate);
-        ss << "}";
+        ss << "{\"scene\":\"" << jsonEscape(sceneName) << "\",\"objectCount\":" << scene.geometry->size();
+        RenderResult baseline;
+        int maxDiff = 0;
+        for (std::size_t i = 0; i < names.size(); ++i) {
+            auto accel = createAccelerator(names[i]);
+            if (!accel) return 1;
+            auto result = renderScene(scene, camera, *accel, cfg);
+            // 五项对比时 --out 指定文件名前缀，双项模式沿用原有的两个路径。
+            const auto path = compareAll ? outPath + names[i] + ".bmp" : (i ? outBvhPath : outPath);
+            if (!path.empty() && !writeBMP(path, result.width, result.height, result.rgb)) {
+                std::cerr << "保存图片失败: " << path;
+                return 1;
+            }
+            ss << ",\"" << names[i] << "\":";
+            writeStatsJson(ss, result);
+            if (i == 0) {
+                baseline = std::move(result);
+                continue;
+            }
+            maxDiff = std::max(maxDiff, maxChannelDiff(baseline.rgb, result.rgb));
+            if (!compareAll) {
+                ss << ",\"renderSpeedup\":" << (result.renderMs > 0 ? baseline.renderMs / result.renderMs : 0)
+                   << ",\"primitiveTestReduction\":" << (result.stats.primitiveTests ?
+                       double(baseline.stats.primitiveTests) / result.stats.primitiveTests : 0);
+            }
+        }
+        ss << ",\"maxChannelDiff\":" << maxDiff << "}";
         emitJson(jsonPath, ss.str());
         return 0;
     }

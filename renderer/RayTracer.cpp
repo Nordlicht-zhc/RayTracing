@@ -206,7 +206,7 @@ RenderResult renderScene(const RenderScene& scene, const Camera& camera,
                     if (isHeatmap) {
                         std::uint64_t cost = (config.mode == RenderMode::HeatmapNodes)
                             ? pixelStats.nodeVisits
-                            : (pixelStats.boxTests + pixelStats.primitiveTests);
+                            : (pixelStats.boxTests + pixelStats.splitTests + pixelStats.primitiveTests);
                         heatCosts[pixelIdx] = cost;
                         if (cost > localMaxCost) localMaxCost = cost;
                     } else {

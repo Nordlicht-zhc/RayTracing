@@ -83,6 +83,8 @@ button:disabled{opacity:.5;cursor:not-allowed}
 .bounce-list{margin:6px 0 0;padding-left:16px;font-size:12px;color:#c9dfef;max-height:140px;overflow-y:auto}
 .bounce-list li{margin-bottom:3px}
 .compare-thumbs{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.compare-thumbs button{padding:3px;background:transparent;border:1px solid transparent;border-radius:7px;cursor:pointer}
+.compare-thumbs button[aria-pressed=true]{border-color:var(--accent)}
 .compare-thumbs img{width:100%;border-radius:6px;border:1px solid var(--line);cursor:pointer}
 .compare-thumbs small{display:block;text-align:center;color:var(--muted);font-size:11px;margin-top:2px}
 .note{font-size:11px;color:var(--muted);line-height:1.45}
@@ -103,7 +105,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
 
 <div id="workspace">
   <!-- 左侧参数栏 -->
-  <aside class="sidebar">
+  <aside class="sidebar left">
     <div>
       <div class="section-title">核心参数</div>
       <div class="field">
@@ -113,7 +115,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
           <option value="sah">BVH · 分桶 SAH</option>
           <option value="hybrid">BVH · 混合 SAH</option>
           <option value="brute">BruteForce 暴力遍历（基准）</option>
-          <option value="kdtree" disabled>KD-Tree 空间划分（待成员 C 接入）</option>
+          <option value="kdtree">KD 树 · 空间划分</option>
         </select>
       </div>
     </div>
@@ -143,7 +145,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
       <select id="mode">
         <option value="shaded">真实光影（Whitted 光追）</option>
         <option value="heatmap_nodes">热力图：节点访问次数（nodeVisits）</option>
-        <option value="heatmap_tests">热力图：求交测试总数（box + prim）</option>
+        <option value="heatmap_tests">热力图：包围盒 + 平面 + 图元</option>
         <option value="normal">法线可视化（Normal）</option>
       </select>
     </div>
@@ -209,6 +211,11 @@ button:disabled{opacity:.5;cursor:not-allowed}
     <div class="field">
       <label for="pair">一键对比方案</label>
       <select id="pair">
+        <option value="all">全部五种算法</option>
+        <option value="kdtree">暴力遍历 vs KD 树</option>
+        <option value="median-kd">Median vs KD 树</option>
+        <option value="sah-kd">分桶 SAH vs KD 树</option>
+        <option value="hybrid-kd">混合 SAH vs KD 树</option>
         <option value="sah">Median vs 分桶 SAH</option>
         <option value="hybrid">分桶 SAH vs 混合 SAH</option>
         <option value="bvh">暴力遍历 vs Median</option>
@@ -251,23 +258,31 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="stat-row"><span class="name">场景物体数</span><span class="num" id="stObjects">—</span></div>
         <div class="stat-row"><span class="name">节点访问 (平均/光线)</span><span class="num" id="stNodes">—</span></div>
         <div class="stat-row"><span class="name">包围盒测试 (平均/光线)</span><span class="num" id="stBoxes">—</span></div>
+        <div class="stat-row"><span class="name">分割平面 (平均/光线)</span><span class="num" id="stSplits">—</span></div>
         <div class="stat-row"><span class="name">图元求交 (平均/光线)</span><span class="num" id="stPrims">—</span></div>
       </div>
     </div>
 
     <div class="card" id="compareCard">
       <div class="section-title">实测对比</div>
-      <div id="compareEmpty" class="note">点击「一键对比」，用同一场景和相机分别渲染两种算法。</div>
+      <div id="compareEmpty" class="note">点击「一键对比」，用同一场景和相机依次渲染所选算法。含暴力遍历时，大场景耗时较长。</div>
       <div id="compareBody" style="display:none">
         <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:6px">
           <span class="pill speed" id="cmpSpeedup">加速比 —</span>
           <span class="pill ok" id="cmpDiff">像素差异 —</span>
         </div>
+        <select id="metric" aria-label="对比指标">
+          <option value="totalMs">总耗时（建树 + 渲染）</option>
+          <option value="renderMs">渲染耗时</option>
+          <option value="buildMs">建树耗时</option>
+          <option value="nodeVisits">节点访问</option>
+          <option value="boxTests">包围盒检测</option>
+          <option value="splitTests">分割平面检测</option>
+          <option value="primitiveTests">图元求交</option>
+        </select>
         <div id="metrics"></div>
-        <div class="compare-thumbs">
-          <div><img id="thumbFirst" title="点击查看大图"><small>基准图</small></div>
-          <div><img id="thumbSecond" title="点击查看大图"><small>对比图</small></div>
-        </div>
+        <div class="note" id="ratioHint"></div>
+        <div class="compare-thumbs"></div>
       </div>
     </div>
 
@@ -280,6 +295,7 @@ button:disabled{opacity:.5;cursor:not-allowed}
         <div class="stat-row"><span class="name">距离 t</span><span class="num" id="prDist">—</span></div>
         <div class="stat-row"><span class="name">主光线 nodeVisits</span><span class="num" id="prNodes">—</span></div>
         <div class="stat-row"><span class="name">主光线 boxTests</span><span class="num" id="prBoxes">—</span></div>
+        <div class="stat-row"><span class="name">主光线分割平面检测</span><span class="num" id="prSplits">—</span></div>
         <div class="stat-row"><span class="name">主光线 primitiveTests</span><span class="num" id="prPrims">—</span></div>
         <ul class="bounce-list" id="prBounces"></ul>
       </div>
@@ -307,6 +323,7 @@ function setLoading(on, text = '正在渲染中...') {
   $('#loadingOverlay').classList.toggle('show', on);
   $('#btnRender').disabled = on;
   $('#btnCompare').disabled = on;
+  document.querySelectorAll('.sidebar.left select, .sidebar.left input, #sizes button, #btnResetCam, .compare-thumbs button').forEach(el=>el.disabled=on);
 }
 
 function showError(msg) {
@@ -359,6 +376,7 @@ function updateStats(res, objCount, mode) {
   $('#stObjects').textContent = fmtNum(objCount);
   $('#stNodes').textContent = `${fmtNum(res.stats.nodeVisits)} (${res.avgPerRay.nodeVisits.toFixed(1)})`;
   $('#stBoxes').textContent = `${fmtNum(res.stats.boxTests)} (${res.avgPerRay.boxTests.toFixed(1)})`;
+  $('#stSplits').textContent = `${fmtNum(res.stats.splitTests)} (${res.avgPerRay.splitTests.toFixed(1)})`;
   $('#stPrims').textContent = `${fmtNum(res.stats.primitiveTests)} (${res.avgPerRay.primitiveTests.toFixed(1)})`;
 
   const isHeat = mode === 'heatmap_nodes' || mode === 'heatmap_tests';
@@ -383,6 +401,8 @@ async function doRender() {
     const data = await resp.json();
     if (!resp.ok) throw new Error(data.error || '渲染失败');
     lastRenderCfg = cfg;
+    $('#probeBody').style.display = 'none';
+    $('#probeEmpty').style.display = 'block';
     $('#compareBody').style.display = 'none';
     $('#compareEmpty').style.display = 'block';
     $('#renderImg').src = data.imageUrl;
@@ -398,9 +418,8 @@ async function doCompare() {
   showError('');
   const cfg = getConfig();
   cfg.pair = $('#pair').value;
-  const names = [{bvh:'brute', sah:'bvh', hybrid:'sah'}[cfg.pair], cfg.pair];
-  const labels = {brute:'暴力遍历', bvh:'Median', sah:'分桶 SAH', hybrid:'混合 SAH'};
-  setLoading(true, '正在对比 ' + names.map(n=>labels[n]).join(' 与 ') + '…');
+  const labels = {brute:'暴力遍历', bvh:'Median', sah:'分桶 SAH', hybrid:'混合 SAH', kdtree:'KD 树'};
+  setLoading(true, '正在依次渲染 ' + $('#pair').selectedOptions[0].textContent + '…');
   try {
     const resp = await fetch('/api/compare', {
       method: 'POST',
@@ -412,45 +431,56 @@ async function doCompare() {
 
     $('#compareEmpty').style.display = 'none';
     $('#compareBody').style.display = 'block';
-    const [a,b] = names.map(n=>data[n]);
-    $('#cmpSpeedup').textContent = `渲染耗时比 ${labels[names[0]]}/${labels[names[1]]} ${data.renderSpeedup.toFixed(2)}×`;
+    const names = data.algorithms;
+    const fastest = names.reduce((a,b)=>data[a].totalMs <= data[b].totalMs ? a : b);
+    $('#cmpSpeedup').textContent = '总耗时最低 · ' + labels[fastest];
     const diff = $('#cmpDiff');
     const heat = cfg.mode.startsWith('heatmap');
     diff.className = 'pill ' + (heat ? 'speed' : data.maxChannelDiff ? 'bad' : 'ok');
     diff.textContent = heat ? '热力图按各算法开销着色' :
       data.maxChannelDiff ? '最大像素差 '+data.maxChannelDiff : '像素完全一致';
 
-    const metrics = $('#metrics');
-    metrics.replaceChildren();
-    function bars(label, values, format) {
+    const metric = $('#metric');
+    function drawMetrics() {
+      const rows = $('#metrics');
+      rows.replaceChildren();
+      const key = metric.value;
+      const time = key.endsWith('Ms');
+      const values = names.map(n=>time ? data[n][key] : data[n].stats[key]);
       const max = Math.max(...values, 0.001);
+      const speed = key === 'totalMs' || key === 'renderMs';
+      $('#ratioHint').textContent = speed ? '倍率 = '+labels[names[0]]+'耗时 ÷ 当前耗时' : '';
       values.forEach((v,i)=>{
         const row = document.createElement('div');
         row.className = 'bar-group';
-        row.innerHTML = `<div class="bar-label"><span>${label} · ${labels[names[i]]}</span><span>${format(v)}</span></div>
+        const ratio = speed && v > 0 ? ' · '+(values[0]/v).toFixed(2)+'×' : '';
+        row.innerHTML = `<div class="bar-label"><span>${labels[names[i]]}</span><span>${time?fmtMs(v):fmtNum(v)}${ratio}</span></div>
           <div class="bar-track"><div class="bar-fill ${i?'bvh':'brute'}" style="width:${100*v/max}%"></div></div>`;
-        metrics.append(row);
+        rows.append(row);
       });
     }
-    bars('建树', [a.buildMs,b.buildMs], fmtMs);
-    bars('渲染', [a.renderMs,b.renderMs], fmtMs);
-    bars('总耗时', [a.totalMs,b.totalMs], fmtMs);
-    bars('图元求交', [a.stats.primitiveTests,b.stats.primitiveTests], fmtNum);
-    bars('包围盒检测', [a.stats.boxTests,b.stats.boxTests], fmtNum);
-    const thumbs = [$('#thumbFirst'),$('#thumbSecond')];
-    names.forEach((name,i)=>{
-      const thumb = thumbs[i];
-      thumb.src = data[name+'ImageUrl'];
-      thumb.nextElementSibling.textContent = labels[name];
-      thumb.onclick = ()=>{
+    metric.onchange = drawMetrics;
+    drawMetrics();
+    const thumbs = $('.compare-thumbs');
+    thumbs.replaceChildren();
+    for (const name of names) {
+      const button = document.createElement('button');
+      button.innerHTML = '<img alt=""><small></small>';
+      button.querySelector('img').src = data[name+'ImageUrl'];
+      button.querySelector('small').textContent = labels[name];
+      button.onclick = ()=>{
+        for(const b of thumbs.children)b.setAttribute('aria-pressed', String(b===button));
         lastRenderCfg = {...cfg,accel:name};
         $('#accel').value = name;
         $('#crosshair').style.display = 'none';
-        $('#renderImg').src = thumb.src;
+        $('#probeBody').style.display = 'none';
+        $('#probeEmpty').style.display = 'block';
+        $('#renderImg').src = data[name+'ImageUrl'];
         updateStats(data[name],data.objectCount,cfg.mode);
       };
-    });
-    thumbs[1].click();
+      thumbs.append(button);
+    }
+    thumbs.lastElementChild.click();
   } catch (e) {
     showError(e.message);
   } finally {
@@ -459,6 +489,7 @@ async function doCompare() {
 }
 
 async function handleProbe(ev) {
+  const snapshot = lastRenderCfg;
   const img = $('#renderImg');
   if (!lastRenderCfg || !img.naturalWidth) return;
   const rect = img.getBoundingClientRect();
@@ -481,6 +512,7 @@ async function handleProbe(ev) {
       body: JSON.stringify({...lastRenderCfg, x: px, y: py})
     });
     const data = await resp.json();
+    if (snapshot !== lastRenderCfg) return;
     if (!resp.ok) throw new Error(data.error || '探针查询失败');
 
     $('#probeEmpty').style.display = 'none';
@@ -490,6 +522,7 @@ async function handleProbe(ev) {
     $('#prDist').textContent = data.hit ? data.distance.toFixed(3) : '∞';
     $('#prNodes').textContent = fmtNum(data.primaryStats.nodeVisits);
     $('#prBoxes').textContent = fmtNum(data.primaryStats.boxTests);
+    $('#prSplits').textContent = fmtNum(data.primaryStats.splitTests);
     $('#prPrims').textContent = fmtNum(data.primaryStats.primitiveTests);
 
     const list = $('#prBounces');

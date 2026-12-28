@@ -22,6 +22,7 @@ endforeach()
 add_executable(raytracer
     core/Accelerator.cpp
     bvh/BVH.cpp
+    kdtree/KDTree.cpp
     scene/SceneGenerator.cpp
     renderer/ShowcaseScene.cpp
     renderer/RayTracer.cpp
@@ -48,3 +49,12 @@ add_executable(scene_generator_test
     tests/SceneGeneratorTest.cpp
 )
 target_include_directories(scene_generator_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+add_executable(kdtree_test
+    core/Accelerator.cpp
+    bvh/BVH.cpp
+    kdtree/KDTree.cpp
+    scene/SceneGenerator.cpp
+    tests/KDTreeTest.cpp
+)
+target_link_libraries(kdtree_test PRIVATE Threads::Threads)

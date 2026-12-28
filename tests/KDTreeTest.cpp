@@ -5,6 +5,7 @@
 #include <iostream>
 #include <random>
 #include <stdexcept>
+#include <string>
 #include <thread>
 
 using namespace rt;
